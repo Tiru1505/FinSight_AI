@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finsight"
+version = "0.1.0"
+description = "FinSight AI backend: market data, forecasting, backtesting, RAG (educational, paper trading only)"
+requires-python = ">=3.11,<3.14"
+# Direct dependencies pinned to the versions verified in this repo's venv.
+# Full transitive lock: backend/requirements.lock
+dependencies = [
+    "yfinance==1.8.0",
+    "pandas==3.1.1",
+    "numpy==2.5.5",
+]
+
+[project.optional-dependencies]
+parquet = ["pyarrow==26.0.1"]
+dev = ["pytest==9.2.0"]
+
+[project.scripts]
+finsight-download = "finsight.data.download_yfinance:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["live: hits real external services (Yahoo); excluded by default"]

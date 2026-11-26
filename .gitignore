@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+# Secrets
+.env
+# Market data (Yahoo licensing: do not commit), models, vector stores
+data/raw/*
+!data/raw/india/
+!data/raw/usa/
+data/raw/india/*
+data/raw/usa/*
+!data/raw/india/.gitkeep
+!data/raw/usa/.gitkeep
+data/processed/**
+!data/processed/.gitkeep
+models/
+chroma/
+# Node
+node_modules/
+dist/
+*.tmp
