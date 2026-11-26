@@ -68,3 +68,47 @@ You asked to use GPUs for training. On this laptop:
 - **Note on PPO:** Stable-Baselines3 PPO with a small MLP policy usually runs as fast
   or faster on CPU; the GPU mainly helps the LSTM, Chronos-2 and any fine-tuning.
 - I'll re-check this in Phase 5 before adding model dependencies.
+
+## D7: Storage schema (Phase 2)
+
+- Versions: SQLAlchemy 2.1.9 (typed `Mapped`/`mapped_column` ORM), Alembic 1.20.1,
+  psycopg 3.3.9 (URL scheme `postgresql+psycopg://`), PostgreSQL 17 Docker image.
+  Upsert uses `sqlalchemy.dialects.postgresql.insert(...).on_conflict_do_update(...)`
+  (checked against the SQLAlchemy 2.1 PostgreSQL dialect docs).
+- Tables: `instruments`, `data_snapshots` (provenance: raw path and SHA-256, processed
+  content hash, transform version, requested and returned bounds, download time, full
+  manifest as JSONB), `daily_bars` (PK `(instrument_id, session_date)`, FK to the
+  snapshot that supplied the current values).
+- Missing provider values stay NULL. CHECK constraints (positive prices,
+  high >= low/open/close, low <= open/close, volume >= 0) apply to the values present.
+- All timestamps are `timestamptz` (UTC). `session_date` is an exchange-local `date`.
+- A constraint naming convention keeps Alembic migrations deterministic;
+  `alembic check` runs in the DB tests to catch drift between models and migrations.
+- Users, forecasts, backtests and documents are added in the phases that use them.
+
+## D8: Import semantics
+
+- Idempotent: a snapshot is identified by `(instrument, raw SHA-256)`; reimporting it is a no-op.
+- Revisions: a newer download updates a bar only if a value actually changed
+  (`IS DISTINCT FROM`). An older download never overwrites a newer one. Every
+  snapshot file stays on disk, so any earlier view can be rebuilt.
+- Snapshots that fail validation are rejected. Each snapshot imports in its own transaction.
+
+## D9: Raw → processed reproducibility
+
+`bars-v1` transform: normalize → canonical columns → typed (float64, nullable Int64
+volume). Its content hash is SHA-256 over the transform version, the column names and
+`pandas.util.hash_pandas_object`. It hashes content rather than file bytes, because
+Parquet metadata can differ between library versions. Reprocessing compares hashes
+and refuses to overwrite on a mismatch.
+
+## D10: Docker on Windows Home
+
+- Docker Desktop on Windows Home needs WSL 2. It was installed on 2026-11-27, and the
+  engine (29.6.2) now runs on the `docker-desktop` WSL distro.
+- A native `postgresql-x64-17` Windows service already listens on 5432. It is left
+  untouched; the FinSight container publishes on **127.0.0.1:5433**.
+- Connection strings use `127.0.0.1`, not `localhost`: with Docker Desktop, `localhost`
+  tries `::1` first and hangs until the connect timeout (measured 8.1 s vs 0.05 s).
+  Engines also set `connect_timeout` so a missing database fails fast.
+- Verified image: `postgres:17` → PostgreSQL 17.12 (Debian).

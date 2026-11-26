@@ -13,14 +13,18 @@ dependencies = [
     "yfinance==1.8.0",
     "pandas==3.1.1",
     "numpy==2.5.5",
+    "pyarrow==26.0.1",
+    "SQLAlchemy==2.1.9",
+    "alembic==1.20.1",
+    "psycopg[binary]==3.3.9",
 ]
 
 [project.optional-dependencies]
-parquet = ["pyarrow==26.0.1"]
 dev = ["pytest==9.2.0"]
 
 [project.scripts]
 finsight-download = "finsight.data.download_yfinance:main"
+finsight-import = "finsight.db.import_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -28,4 +32,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["live: hits real external services (Yahoo); excluded by default"]
+markers = [
+    "live: hits real external services (Yahoo); excluded by default",
+    "db: needs PostgreSQL at TEST_DATABASE_URL; skipped when unreachable",
+]
