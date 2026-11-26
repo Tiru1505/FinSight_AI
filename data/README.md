@@ -24,7 +24,9 @@ The CSV/Parquet is the provider response **exactly as returned** by
 `yf.Ticker(symbol).history(start, end, interval="1d", auto_adjust=False, actions=True, repair=False)`:
 
 - `Date`: tz-aware midnight in the exchange's zone (e.g. `2024-06-03 00:00:00+05:30`).
-- `Open`, `High`, `Low`, `Close`: **raw, unadjusted** prices.
+- `Open`, `High`, `Low`, `Close`: **split-adjusted but not dividend-adjusted.** Yahoo
+  rescales history after every split even with `auto_adjust=False`, so these are not
+  as-traded prices (NVDA shows 121.00 on 2024-06-07, though it traded near 1,210 that day).
 - `Adj Close`: the provider's split- and dividend-adjusted close.
 - `Volume`, `Dividends`, `Stock Splits`.
 
@@ -36,7 +38,7 @@ reproducible transform that writes to `data/processed/`.
 - **Session date**: the exchange-local trading date (`Date` converted to the instrument
   zone, then the calendar date). It is not a UTC instant. India and US sessions are
   never aligned by date.
-- **Two price views**: use raw OHLC (plus actions) for simulated fills, and `adj_close`
+- **Two price views**: OHLC (split-adjusted) for simulated fills, and `adj_close`
   for return and forecast targets. Never mix them in one feature set without naming it.
 - **Missing sessions**: holidays, suspensions and provider omissions are left as gaps.
   Validation reports gaps over 5 calendar days as warnings.
@@ -51,8 +53,11 @@ validation errors, warnings and stats; and SHA-256 and size of every file.
 
 ## Known observations (download of 2026-11-26)
 
-- **Splits**: RELIANCE.NS 2:1 on 2024-10-28, NVDA 10:1 on 2024-06-10. Raw OHLC jumps on
-  those dates; `adj_close` is continuous.
+- **Splits**: RELIANCE.NS 2:1 on 2024-10-28, NVDA 10:1 on 2024-06-10. Because Yahoo
+  split-adjusts OHLC, there is **no** price jump on those dates. Validation warns if a
+  future snapshot does show a jump of about the split ratio.
+- **Correction (2026-11-27):** Phase 1 docs and v1 manifests wrongly called OHLC
+  "unadjusted". The data was always split-adjusted; only the wording was wrong.
 - **^NSEI** has one fewer row than the NSE equities: Yahoo has no index bar for
   2026-01-15 although TCS/INFY/RELIANCE have one. Left as-is (no invented row).
 - **^NSEI volume** is 0 on the most recent bar. Yahoo's index volume is unreliable;

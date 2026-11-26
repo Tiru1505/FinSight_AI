@@ -1,0 +1,86 @@
+"""Pydantic response schemas for /api/v1. Mirrored in apps/web/src/api/types.ts."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Coverage(BaseModel):
+    bar_count: int
+    first_session: date | None
+    last_session: date | None
+
+
+class Freshness(BaseModel):
+    last_session: date | None = Field(description="Latest exchange-local session stored")
+    downloaded_at: datetime | None = Field(description="UTC time of the newest snapshot supplying bars")
+    provider: str | None
+    sessions_behind_note: str | None = Field(
+        description="Human hint about staleness; calendar days since last_session")
+
+
+class InstrumentOut(BaseModel):
+    symbol: str
+    market: Literal["india", "usa"]
+    exchange: str
+    currency: str
+    timezone: str
+    kind: Literal["equity", "index"]
+    coverage: Coverage
+    freshness: Freshness
+
+
+class InstrumentList(BaseModel):
+    items: list[InstrumentOut]
+
+
+class Bar(BaseModel):
+    session_date: date
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
+    adj_close: float | None
+    volume: int | None
+    dividends: float | None
+    stock_splits: float | None
+    snapshot_id: int
+
+
+class SnapshotRef(BaseModel):
+    id: int
+    provider: str
+    downloaded_at: datetime
+    raw_path: str
+    raw_sha256: str
+    transform_version: str
+    row_count: int
+
+
+class Page(BaseModel):
+    limit: int
+    returned: int
+    has_more: bool
+    next_start: date | None = Field(description="Pass as `start` to fetch the next page")
+
+
+class MarketData(BaseModel):
+    instrument: InstrumentOut
+    price_views: dict[str, str]
+    requested: dict[str, date | None]
+    bars: list[Bar]
+    snapshots: list[SnapshotRef] = Field(description="Snapshots that supplied the returned bars")
+    page: Page
+    caveats: list[str]
+
+
+class Health(BaseModel):
+    status: Literal["ok"]
+
+
+class Ready(BaseModel):
+    status: Literal["ready", "not_ready"]
+    checks: dict[str, str]

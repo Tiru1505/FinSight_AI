@@ -105,8 +105,8 @@ def validate_bars(bars: pd.DataFrame, start: date, end_exclusive: date) -> Valid
     if "stock_splits" in bars.columns:
         splits = bars.loc[bars["stock_splits"].fillna(0) != 0, ["session_date", "stock_splits"]]
         for _, row in splits.iterrows():
-            r.warnings.append(f"stock split {row['stock_splits']} on {row['session_date']}: "
-                              "raw OHLC jumps here; use adj_close for returns")
+            r.warnings.append(f"stock split {row['stock_splits']} on {row['session_date']}")
+        r.warnings += split_adjustment_warnings(bars)
         r.stats["split_events"] = len(splits)
     if "dividends" in bars.columns:
         r.stats["dividend_events"] = int((bars["dividends"].fillna(0) != 0).sum())
@@ -114,3 +114,24 @@ def validate_bars(bars: pd.DataFrame, start: date, end_exclusive: date) -> Valid
     r.stats["rows"] = len(bars)
     r.stats["null_counts"] = {k: int(v) for k, v in bars.isna().sum().items()}
     return r
+
+
+def split_adjustment_warnings(bars: pd.DataFrame, tolerance: float = 0.15) -> list[str]:
+    """Yahoo's OHLC (auto_adjust=False) is split-adjusted retroactively. If the close
+    drops by roughly the split ratio on a split date, the provider has stopped doing
+    that and downstream code must handle splits itself, so we warn."""
+    if "stock_splits" not in bars.columns or "close" not in bars.columns:
+        return []
+    out = []
+    closes = bars["close"].reset_index(drop=True)
+    for i in bars.index[bars["stock_splits"].fillna(0) > 0]:
+        pos = bars.index.get_loc(i)
+        if pos == 0:
+            continue
+        ratio = float(bars["stock_splits"].iloc[pos])
+        prev, cur = closes.iloc[pos - 1], closes.iloc[pos]
+        if pd.notna(prev) and pd.notna(cur) and cur > 0 and ratio > 1:
+            if abs((prev / cur) / ratio - 1) < tolerance:
+                out.append(f"close falls by ~{ratio:g}x on split date {bars['session_date'].iloc[pos]}: "
+                           "OHLC is NOT split-adjusted in this snapshot")
+    return out

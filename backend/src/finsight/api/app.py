@@ -1,0 +1,119 @@
+"""FastAPI application factory.
+
+Run locally (from the repo root):
+    .venv/Scripts/uvicorn finsight.api.app:app --app-dir backend/src --port 8000 --reload
+OpenAPI docs: http://127.0.0.1:8000/docs
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import Engine, text
+
+from finsight.api.v1.routes import router as v1_router
+from finsight.api.v1.schemas import Health, Ready
+from finsight.core.config import REPO_ROOT
+from finsight.core.errors import install_error_handlers
+from finsight.db.session import make_engine, make_session_factory
+
+log = logging.getLogger("finsight.api")
+
+
+class JsonLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {"ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"), "level": record.levelname,
+                   "logger": record.name, "msg": record.getMessage()}
+        payload.update(getattr(record, "extra_fields", {}))
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return json.dumps(payload, default=str)
+
+
+def _configure_logging() -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonLogFormatter())
+    root = logging.getLogger("finsight")
+    if not any(isinstance(h.formatter, JsonLogFormatter) for h in root.handlers):
+        root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    root.propagate = False
+
+
+def _alembic_head() -> str:
+    cfg = Config(str(REPO_ROOT / "backend" / "alembic.ini"))
+    return ScriptDirectory.from_config(cfg).get_current_head() or ""
+
+
+def create_app(engine: Engine | None = None) -> FastAPI:
+    _configure_logging()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.engine = engine or make_engine()
+        app.state.session_factory = make_session_factory(app.state.engine)
+        app.state.alembic_head = _alembic_head()
+        yield
+        app.state.engine.dispose()
+
+    app = FastAPI(
+        title="FinSight AI API",
+        version="0.3.0",
+        description="Educational, paper-trading research API. Not financial advice.",
+        lifespan=lifespan,
+    )
+    install_error_handlers(app)
+
+    origins = os.environ.get("FINSIGHT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
+                       allow_methods=["GET"], allow_headers=["X-API-Key", "Content-Type"])
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next):
+        request.state.request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        response.headers["X-Request-ID"] = request.state.request_id
+        log.info("request", extra={"extra_fields": {
+            "request_id": request.state.request_id, "method": request.method,
+            "path": request.url.path, "status": response.status_code, "ms": ms}})
+        return response
+
+    @app.get("/health", response_model=Health, tags=["ops"], summary="Liveness: the process is up")
+    def health() -> Health:
+        return Health(status="ok")
+
+    @app.get("/ready", response_model=Ready, tags=["ops"], summary="Readiness: DB reachable and migrated",
+             responses={503: {"model": Ready}})
+    def ready(request: Request):
+        checks: dict[str, str] = {}
+        try:
+            with request.app.state.engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+                checks["database"] = "ok"
+                current = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+                head = request.app.state.alembic_head
+                checks["migrations"] = "ok" if current == head else f"at {current}, head is {head}"
+        except Exception as exc:  # reported, not raised: readiness must answer
+            checks.setdefault("database", f"unavailable ({type(exc).__name__})")
+            checks.setdefault("migrations", "unknown")
+        ok = all(v == "ok" for v in checks.values())
+        body = Ready(status="ready" if ok else "not_ready", checks=checks)
+        return body if ok else JSONResponse(body.model_dump(), status_code=503)
+
+    app.include_router(v1_router)
+    return app
+
+
+app = create_app()

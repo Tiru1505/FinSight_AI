@@ -112,3 +112,42 @@ and refuses to overwrite on a mismatch.
   tries `::1` first and hangs until the connect timeout (measured 8.1 s vs 0.05 s).
   Engines also set `connect_timeout` so a missing database fails fast.
 - Verified image: `postgres:17` → PostgreSQL 17.12 (Debian).
+
+## D11: API (Phase 3)
+
+- FastAPI 0.165.0, Pydantic 2.14, uvicorn 0.54. App factory with a `lifespan` that owns
+  the engine; sync SQLAlchemy sessions through a `yield` dependency.
+- Versioned `/api/v1`; ops routes `/health` (liveness) and `/ready` (DB plus Alembic
+  head check) stay unversioned and unauthenticated.
+- One error schema for every failure. Database outages map to 503
+  `database_unavailable`, not 500.
+- The symbol path parameter is validated by regex and `limit` is capped at 5000. Dates
+  are inclusive session dates; paging uses `next_start` (keyset on `session_date`).
+- Tests use `starlette.testclient` with `httpx` 0.29. Starlette now prints a deprecation
+  warning suggesting `httpx2`. I haven't installed it yet: it needs checking as a
+  package first.
+
+## D12: Dashboard (Phase 3)
+
+- React 19.3.1, Vite 8.3.8, TypeScript 7.0.2, Lightweight Charts 5.3.0 (v5 `addSeries`
+  API, checked against the local typings). All versions pinned exactly (`save-exact`)
+  and at least about two weeks old; Vite 8.4.0 was skipped because it came out a day earlier.
+- The Vite dev server proxies `/api`, `/health` and `/ready` to `127.0.0.1:8000`, so the
+  browser uses one origin. CORS allows only the local dev origins.
+- Session dates go to the chart as `YYYY-MM-DD` business days, so nothing is shifted by
+  timezone. Missing OHLC values become whitespace points, never zeros.
+- StrictMode double mounting exposed an ordering bug (series removed after the chart
+  was destroyed). The series cleanup now checks that the chart is still alive.
+
+## D13: Correction: Yahoo OHLC is split-adjusted
+
+With `auto_adjust=False`, Yahoo's Open/High/Low/Close are **split-adjusted
+retroactively but not dividend-adjusted** (verified: NVDA close is 121.00 on
+2024-06-07, the day before its 10:1 split; RELIANCE shows no 2:1 jump on 2024-10-28).
+Phases 1 and 2 described these as "unadjusted". The data was never wrong, only the
+wording. It's corrected in the manifest (v2), the processed sidecar, the API
+`price_views` and the dashboard labels. Consequences:
+- No as-traded historical prices are available from this provider. Backtests treat
+  OHLC as split-adjusted share prices, which is consistent across history.
+- Validation now warns if a future snapshot shows a close drop of about the split
+  ratio on a split date, meaning Yahoo stopped adjusting.

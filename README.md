@@ -10,8 +10,8 @@ Forecasts are research estimates with uncertainty, never promises.
 |---|---|---|
 | 0 | Inspect and plan | done |
 | 1 | Reproducible data acquisition (yfinance) | done |
-| 2 | PostgreSQL storage, Docker Compose | **done** |
-| 3 | FastAPI + React dashboard shell | next |
+| 2 | PostgreSQL storage, Docker Compose | done |
+| 3 | FastAPI + React dashboard shell | **done** |
 | 4–10 | features, models, backtest, PPO, RAG, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
@@ -66,6 +66,34 @@ deterministic processed Parquet under `data/processed/bars/`, and upserts into
 PostgreSQL. Rerunning it is a no-op. `--process-only` skips the database;
 `--all-snapshots` imports every saved download, oldest first.
 
+## API and dashboard (Phase 3)
+
+Start Postgres first (above). Then, in two terminals from the repo root:
+
+```bash
+.venv/Scripts/uvicorn finsight.api.app:app --app-dir backend/src --host 127.0.0.1 --port 8000
+```
+
+```bash
+npm --prefix apps/web install && npm --prefix apps/web run dev
+```
+
+Open http://127.0.0.1:5173. API docs: http://127.0.0.1:8000/docs.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness (no DB needed) |
+| `GET /ready` | DB reachable and migrations at head (503 otherwise) |
+| `GET /api/v1/instruments?market=india\|usa` | Configured symbols with stored coverage and freshness |
+| `GET /api/v1/market-data/{symbol}?start&end&limit` | Daily bars (inclusive dates, `limit` ≤ 5000, `next_start` paging) plus the snapshots that supplied them |
+
+Every error uses `{"error": {"code", "message", "details", "request_id"}}`. If
+`FINSIGHT_API_KEY` is set, `/api/v1` requires a matching `X-API-Key` header (a
+local placeholder; real auth comes in Phase 10). Logs are JSON lines with a request ID.
+
+The dashboard shows only real stored bars. A symbol with no data, an unreachable API
+or a database that's down each get an explicit message, never placeholder numbers.
+
 ## Tests
 
 No network is needed. Database tests run when `TEST_DATABASE_URL` is set (it's in
@@ -73,6 +101,10 @@ No network is needed. Database tests run when `TEST_DATABASE_URL` is set (it's i
 
 ```bash
 cd backend && ../.venv/Scripts/python -m pytest
+```
+
+```bash
+npm --prefix apps/web run build
 ```
 
 ## Starter universe

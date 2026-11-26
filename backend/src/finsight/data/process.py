@@ -8,8 +8,8 @@ the same content hash. If an existing processed file has a different hash, that'
 reproducibility failure and it raises instead of silently overwriting.
 
 Policy (recorded in the sidecar): no rows are dropped, nothing is imputed or
-forward-filled, and values are not repaired. Raw OHLC stays unadjusted; adj_close
-is the provider's adjusted close.
+forward-filled, and values are not repaired. OHLC is kept as the provider gives it
+(split-adjusted, not dividend-adjusted); adj_close is split- and dividend-adjusted.
 """
 
 from __future__ import annotations
@@ -120,7 +120,8 @@ def process_snapshot(raw_csv: Path, data_root: Path, *, force: bool = False) -> 
             "rows_excluded": 0,
             "imputation": "none; missing provider values stay null",
             "repairs": "none",
-            "price_views": "open/high/low/close raw (unadjusted); adj_close provider-adjusted",
+            "price_views": "open/high/low/close split-adjusted, not dividend-adjusted; "
+                           "adj_close split- and dividend-adjusted",
             "session_date": "exchange-local trading date",
             "validation": report.to_dict(),
         }, indent=2, default=str) + "\n", encoding="utf-8")

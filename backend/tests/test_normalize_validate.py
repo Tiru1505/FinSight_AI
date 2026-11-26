@@ -115,3 +115,23 @@ def test_rows_outside_requested_range_are_errors(yf_frame):
 def test_empty_frame_is_an_error():
     report = validate_bars(pd.DataFrame(), START, END)
     assert not report.ok
+
+
+def _split_frame(post_split_divisor: float):
+    frame = make_yf_frame()
+    idx = 10
+    frame.iloc[idx, frame.columns.get_loc("Stock Splits")] = 4.0
+    for col in ["Open", "High", "Low", "Close", "Adj Close"]:
+        frame.iloc[idx:, frame.columns.get_loc(col)] /= post_split_divisor
+    return frame
+
+
+def test_split_adjusted_ohlc_is_not_flagged():
+    # Yahoo's normal behaviour: history rescaled, so no jump at the split date.
+    report = validate_bars(normalize_history(_split_frame(1.0), AAPL), START, END)
+    assert not any("NOT split-adjusted" in w for w in report.warnings)
+
+
+def test_unadjusted_split_jump_is_flagged():
+    report = validate_bars(normalize_history(_split_frame(4.0), AAPL), START, END)
+    assert any("NOT split-adjusted" in w for w in report.warnings)

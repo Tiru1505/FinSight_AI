@@ -111,7 +111,7 @@ class YFinanceProvider:
             "start": start.isoformat(),
             "end": end_exclusive.isoformat(),  # exclusive bound per yfinance docs
             "interval": "1d",
-            "auto_adjust": False,  # keep raw OHLC plus a separate Adj Close
+            "auto_adjust": False,  # OHLC split-adjusted (not dividend-adjusted) + separate Adj Close
             "actions": True,  # include Dividends and Stock Splits
             "repair": False,  # never silently patch provider data
             "keepna": False,

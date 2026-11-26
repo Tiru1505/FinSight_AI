@@ -15,7 +15,7 @@ from finsight.data.provider import FetchResult
 from finsight.data.symbols import Instrument
 from finsight.data.validate import ValidationReport
 
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2  # v2: corrected price_views wording (v1 said OHLC was unadjusted)
 INDEX_TREATMENT = (
     "Provider index is tz-aware midnight in the exchange zone. session_date = that "
     "timestamp converted to the instrument timezone, then its calendar date. "
@@ -66,7 +66,8 @@ def build_manifest(
         "normalized_columns": list(bars.columns),
         "index_treatment": INDEX_TREATMENT,
         "price_views": {
-            "raw": "open/high/low/close are unadjusted (auto_adjust=False)",
+            "raw": "open/high/low/close with auto_adjust=False: Yahoo applies SPLIT adjustment "
+                   "retroactively but NOT dividend adjustment; not as-traded prices",
             "adjusted": "adj_close is the provider's split+dividend adjusted close; "
                         "use it (not raw close) for return targets",
         },
