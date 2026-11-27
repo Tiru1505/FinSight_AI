@@ -134,3 +134,28 @@ class ForecastRunDetail(ForecastRunSummary):
     purged: int
     hardware: dict
     predictions: list[PredictionOut]
+
+
+ModelName = Literal["persistence", "historical_mean", "xgboost", "lstm"]
+
+
+class ForecastJobRequest(BaseModel):
+    """What the browser may ask for. Deliberately narrow: configured symbols, known models,
+    a small horizon. The sealed test set cannot be opened from the API."""
+
+    symbols: list[str] = Field(min_length=1, max_length=8)
+    models: list[ModelName] | None = Field(default=None, description="Default: all four")
+    horizon: int = Field(default=1, ge=1, le=5)
+
+
+class ForecastJobOut(BaseModel):
+    id: str
+    status: Literal["queued", "running", "succeeded", "failed"]
+    request: dict
+    progress: str | None
+    batch_id: str | None
+    result: dict | None
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None

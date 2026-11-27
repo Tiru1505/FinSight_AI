@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Path, Query, Response
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from finsight.api.deps import get_session, require_api_key
-from finsight.api.v1.schemas import ForecastRunDetail, ForecastRunList, ForecastRunSummary, PredictionOut
+from finsight.api.v1.schemas import (ForecastJobOut, ForecastJobRequest, ForecastRunDetail, ForecastRunList,
+                                     ForecastRunSummary, PredictionOut)
 from finsight.core.errors import ApiError
 from finsight.db import queries
-from finsight.db.models import ForecastPrediction, ForecastRun, Instrument
+from finsight.db.models import ForecastJob, ForecastPrediction, ForecastRun, Instrument
 
 router = APIRouter(prefix="/api/v1", tags=["forecasts"], dependencies=[Depends(require_api_key)])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -66,3 +68,36 @@ def get_run(
         params=run.params, metrics=run.metrics, snapshot_ids=run.snapshot_ids, rows=run.rows,
         warmup_dropped=run.warmup_dropped, purged=run.purged, hardware=run.hardware,
         predictions=[PredictionOut.model_validate(p, from_attributes=True) for p in preds])
+
+
+MAX_PENDING_JOBS = 5
+
+
+@router.post("/forecasts", response_model=ForecastJobOut, status_code=202,
+             summary="Queue a forecast evaluation job (runs in finsight-worker, not in this request)")
+def create_job(session: SessionDep, body: ForecastJobRequest, response: Response) -> ForecastJobOut:
+    symbols = []
+    for raw in dict.fromkeys(body.symbols):
+        inst = queries.get_instrument(session, raw)
+        if inst is None:
+            raise ApiError(400, "unknown_symbol", f"Symbol {raw!r} is not configured.")
+        symbols.append(inst.symbol)
+    pending = session.scalar(select(func.count()).select_from(ForecastJob)
+                             .where(ForecastJob.status.in_(["queued", "running"])))
+    if pending >= MAX_PENDING_JOBS:
+        raise ApiError(429, "queue_full", f"{pending} jobs are already queued or running; try again later.")
+    job = ForecastJob(id=str(uuid.uuid4()), status="queued", progress="waiting for a worker",
+                      request={"symbols": symbols, "models": body.models, "horizon": body.horizon})
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    response.headers["Location"] = f"/api/v1/forecast-jobs/{job.id}"
+    return ForecastJobOut.model_validate(job, from_attributes=True)
+
+
+@router.get("/forecast-jobs/{job_id}", response_model=ForecastJobOut, summary="Status of a forecast job")
+def get_job(session: SessionDep, job_id: Annotated[str, Path(pattern=r"^[0-9a-f\-]{36}$")]) -> ForecastJobOut:
+    job = session.get(ForecastJob, job_id)
+    if job is None:
+        raise ApiError(404, "not_found", f"Forecast job {job_id} does not exist.")
+    return ForecastJobOut.model_validate(job, from_attributes=True)

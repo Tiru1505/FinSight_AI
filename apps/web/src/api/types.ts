@@ -146,3 +146,18 @@ export interface ForecastRunDetail extends ForecastRunSummary {
   purged: number;
   snapshot_ids: number[];
 }
+
+export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm";
+
+export interface ForecastJob {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  request: { symbols: string[]; models: ModelName[] | null; horizon: number };
+  progress: string | null;
+  batch_id: string | null;
+  result: Record<string, { status: string; message: string | null; run_ids: string[] }> | null;
+  error: string | null;
+  created_at: ISODateTime;
+  started_at: ISODateTime | null;
+  finished_at: ISODateTime | null;
+}

@@ -27,7 +27,7 @@ class _EmpiricalBaseline:
     def _center_from(self, y: pd.Series) -> float:
         raise NotImplementedError
 
-    def fit(self, train: pd.DataFrame):
+    def fit(self, train: pd.DataFrame, history: pd.DataFrame | None = None):
         y = train["y"].astype(float)
         if y.empty or y.isna().any():
             raise ValueError("training targets must be non-empty and complete")
@@ -37,7 +37,7 @@ class _EmpiricalBaseline:
         self._n_train = len(y)
         return self
 
-    def predict(self, rows: pd.DataFrame) -> Forecast:
+    def predict(self, rows: pd.DataFrame, history: pd.DataFrame | None = None) -> Forecast:
         if self._center is None:
             raise RuntimeError("fit() first")
         idx = rows.index

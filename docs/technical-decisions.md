@@ -198,3 +198,69 @@ wording. It's corrected in the manifest (v2), the processed sidecar, the API
   the data to the right edge. Both charts now re-fit when their container first gets a real width.
 - Correction: the Phase 2 summary said 10,963 bars were imported. The real total is
   **9,963** (4 × 1,255 + 3 × 1,236 + 1,235); the per-symbol counts were always correct.
+
+## D17: Model contract extension (Phase 5)
+
+- `fit(train, history)` / `predict(rows, history)`. `history` holds only session_date and
+  feature columns for every session with complete features. It never contains `y` or
+  `target_date` (tested). Sequence models may read rows up to the cutoff only; a test fills
+  every row after the cutoff with absurd values and checks the predictions don't change.
+- Early stopping for both models uses a purged chronological slice inside the training
+  rows (the last 15%), so the outer validation segment stays a clean comparison set.
+- Transforms (the LSTM feature scaler and target standardisation) are fitted on training
+  rows only and saved with the model.
+
+## D18: XGBoost and LSTM (Phase 5)
+
+- **Versions:** xgboost 3.4.1 and torch 2.15.0 (CPU wheel from PyPI). Both are the newest releases
+  at least four weeks old (checked against PyPI upload dates). scikit-learn isn't used.
+- **XGBoost:** `reg:squarederror` gives the point forecast; one `reg:quantileerror` model with
+  `quantile_alpha=[0.1, 0.5, 0.9]` (checked against the XGBoost docs) gives the intervals.
+  Quantiles are sorted per row so they never cross. Trees are shallow and regularised
+  (depth 3, eta 0.03, subsample and colsample 0.8, min_child_weight 20). Rounds are chosen by
+  early stopping, then the model is refit on all training rows. `nthread` is fixed at 4 for
+  reproducibility. Gain importance is stored with the caveat that it isn't causal.
+- **No hyperparameter search yet:** a search must run on walk-forward folds inside train+validation,
+  never on test. Fixed, conservative settings avoid tuning to noise on this small sample.
+- **LSTM:** 30-session lookback, 1 layer of 32 hidden units, dropout 0.1; outputs a point forecast
+  (MSE) and q10/q50/q90 (pinball loss). Adam with learning rate 1e-3, batch 64, up to 60 epochs,
+  patience 8, best weights restored. Seeded (`random`, numpy, torch, and a generator for batch
+  order) with `torch.use_deterministic_algorithms(True, warn_only=True)`; repeated fits give
+  identical predictions (tested). The training curve, best epoch, training time, inference
+  latency per row and device are stored on the run.
+- **Device:** `auto` picks CUDA when available, otherwise CPU. This laptop has no CUDA (D6),
+  so all runs here are CPU and say so; the same code runs unchanged on a Colab or Kaggle GPU.
+- **Sanity check:** on synthetic AR(1) returns (phi = 0.6), both models beat the
+  historical-mean baseline on validation MAE (tested). On a pure random walk they don't,
+  which is the expected result. This shows the models can learn when there's signal, and
+  that the evaluation doesn't hand them signal that isn't there.
+- **Artifacts:** `models/<batch_id>/<SYMBOL>/<model>/fit_for_validation/` (and
+  `fit_for_test/` after `--evaluate-test`), with SHA-256 hashes recorded in `params.artifacts`.
+
+## D19: Job queue (Phase 5)
+
+- `forecast_jobs` (migration 0003) is a PostgreSQL-backed queue. The `finsight-worker` process claims
+  jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, updates `progress`, and records the batch,
+  per-symbol outcomes and errors. It uses the job id as the batch id, so job and runs link up
+  directly. Jobs left `running` for more than 2 hours are marked failed on worker start.
+- I chose this over Celery or Redis because it needs no new service, survives API restarts, and is
+  enough for one user. Revisit it in Phase 10 if concurrency grows.
+- `POST /api/v1/forecasts` only validates input and enqueues (202 plus `Location`). It accepts
+  configured symbols only, models from a fixed list, horizon 1–5, at most 5 pending jobs (429
+  beyond that), and can't open the sealed test set.
+
+### First real results (2026-11-27, validation segment, all 8 symbols)
+
+| | Persistence / mean | XGBoost | LSTM |
+|---|---|---|---|
+| Validation MAE vs historical mean | baseline | -0.2% to +3.0% | +0.4% to +2.1% |
+| 80% coverage, indices | 92–93% | 86–87% | 86–87% |
+| 80% coverage, stocks | 80–94% | 81–87% | 74–85% |
+
+- **Neither model beats the baselines on point accuracy.** That's the expected outcome for
+  next-day returns on 5 years of data with technical features, and I'm reporting it as found.
+  There's no tuning against these numbers. XGBoost's intervals are better calibrated than the
+  baselines' on the indices. The LSTM's intervals are too narrow on TCS (74%) and AAPL (78%).
+- **Runtime:** a full run over 8 symbols × 4 models × (5 walk-forward folds + 1 validation fit)
+  took 90 seconds on CPU. XGBoost took 2.5–7.5 s and the LSTM 4–7.5 s per symbol.
+- **Reproducibility:** re-running INFY.NS from the dashboard (worker job) produced identical metrics.

@@ -47,8 +47,9 @@ def _clean(v):
     return v
 
 
-def save_result(session: Session, inst: Instrument, bars: pd.DataFrame, result: EvaluationResult) -> list[str]:
-    batch = str(uuid.uuid4())
+def save_result(session: Session, inst: Instrument, bars: pd.DataFrame, result: EvaluationResult,
+                batch_id: str | None = None) -> list[str]:
+    batch = batch_id or str(uuid.uuid4())
     version = code_version()
     snapshot_ids = sorted({int(s) for s in bars["snapshot_id"].unique()})
     ids = []
@@ -61,7 +62,8 @@ def save_result(session: Session, inst: Instrument, bars: pd.DataFrame, result: 
             split_config=result.split_config, boundaries=result.boundaries, snapshot_ids=snapshot_ids,
             data_first_session=result.first_session, data_last_session=result.last_session,
             rows=result.rows, warmup_dropped=result.warmup_dropped, purged=result.purged,
-            test_evaluated=result.test_evaluated, params=run.params, metrics=run.metrics,
+            test_evaluated=result.test_evaluated, params=run.params | {"artifacts": run.artifacts},
+            metrics=run.metrics,
             runtime_ms=run.runtime_ms, hardware=result.hardware, code_version=version))
         session.flush()
         records = [{k: _clean(v) for k, v in r.items()} | {"run_id": run_id}

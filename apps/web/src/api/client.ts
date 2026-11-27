@@ -1,4 +1,7 @@
-import type { ErrorBody, ForecastRunDetail, ForecastRunList, InstrumentList, Market, MarketData, Ready, Segment } from "./types";
+import type {
+  ErrorBody, ForecastJob, ForecastRunDetail, ForecastRunList, InstrumentList, Market, MarketData, ModelName, Ready,
+  Segment,
+} from "./types";
 
 /** An API failure with the backend's error code, or a network/parse failure. */
 export class ApiError extends Error {
@@ -18,10 +21,16 @@ function isErrorBody(x: unknown): x is ErrorBody {
     typeof (x as ErrorBody).error?.code === "string";
 }
 
-async function request<T>(path: string, signal?: AbortSignal, okStatuses: number[] = []): Promise<T> {
+async function request<T>(path: string, signal?: AbortSignal, okStatuses: number[] = [],
+  init: { method?: "GET" | "POST"; body?: unknown } = {}): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { signal, headers: { Accept: "application/json" } });
+    res = await fetch(path, {
+      signal,
+      method: init.method ?? "GET",
+      headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
+      body: init.body ? JSON.stringify(init.body) : undefined,
+    });
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
     throw new ApiError(0, "network_error", "Could not reach the FinSight API. Is the backend running on port 8000?");
@@ -64,4 +73,10 @@ export const api = {
 
   forecastRun: (runId: string, segment?: Segment, signal?: AbortSignal) =>
     request<ForecastRunDetail>(`/api/v1/forecasts/${encodeURIComponent(runId)}${segment ? `?segment=${segment}` : ""}`, signal),
+
+  createForecastJob: (symbols: string[], models?: ModelName[]) =>
+    request<ForecastJob>("/api/v1/forecasts", undefined, [], { method: "POST", body: { symbols, models } }),
+
+  forecastJob: (jobId: string, signal?: AbortSignal) =>
+    request<ForecastJob>(`/api/v1/forecast-jobs/${encodeURIComponent(jobId)}`, signal),
 };

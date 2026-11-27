@@ -180,3 +180,8 @@ button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .key-point::before { border-color: var(--accent); }
 .key-band::before { border-top-style: dashed; border-color: var(--warn); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.btn-small { margin-top: 0; padding: 4px 12px; font-size: 13px; }
+.btn:disabled { opacity: .6; cursor: progress; }
+.bad-text { color: var(--bad); }
+.meta-line { margin: -4px 0 10px; }

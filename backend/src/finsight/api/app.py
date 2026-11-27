@@ -77,7 +77,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     origins = os.environ.get("FINSIGHT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
-                       allow_methods=["GET"], allow_headers=["X-API-Key", "Content-Type"])
+                       allow_methods=["GET", "POST"], allow_headers=["X-API-Key", "Content-Type"])
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):

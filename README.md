@@ -12,8 +12,9 @@ Forecasts are research estimates with uncertainty, never promises.
 | 1 | Reproducible data acquisition (yfinance) | done |
 | 2 | PostgreSQL storage, Docker Compose | done |
 | 3 | FastAPI + React dashboard shell | done |
-| 4 | Features, time splits, baselines, leakage tests | **done** |
-| 5–10 | XGBoost/LSTM, Chronos-2, backtest, PPO, RAG, deployment | not started |
+| 4 | Features, time splits, baselines, leakage tests | done |
+| 5 | XGBoost and LSTM, artifacts, job queue | **done** |
+| 6–10 | Chronos-2, backtest, PPO, RAG, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -114,8 +115,31 @@ the dashboard's **Forecast evaluation** panel and these routes show them:
 | `GET /api/v1/forecasts/{run_id}?segment=` | One run with its config, data snapshots and predictions |
 
 The **test segment stays sealed** unless you pass `--evaluate-test`. Do that once,
-after model choices are frozen. Forecast runs are created from the CLI for now;
-`POST /api/v1/forecasts` arrives with the slower models, together with a background job runner.
+after model choices are frozen.
+
+## XGBoost, LSTM and background jobs (Phase 5)
+
+`finsight-forecast` now evaluates four models on identical rows: persistence, historical
+mean, XGBoost and an LSTM. Pick a subset with `--models xgboost lstm`. Fitted models are
+written to `models/<batch_id>/<SYMBOL>/<model>/` (git-ignored), and their SHA-256 hashes
+are stored with the run. A full run over 8 symbols takes several minutes on CPU.
+
+**GPU:** the LSTM uses CUDA automatically when PyTorch can see an NVIDIA GPU (for
+example in Google Colab or Kaggle); this machine runs on CPU. The device is recorded on
+every run.
+
+To run models from the dashboard, start the worker in a third terminal:
+
+```bash
+.venv/Scripts/finsight-worker
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/forecasts` | Queue a job `{"symbols": [...], "models": [...]?, "horizon": 1-5}`; returns 202 and never trains in the request |
+| `GET /api/v1/forecast-jobs/{id}` | Job status, progress, the resulting batch and per-symbol outcome |
+
+At most 5 jobs can be queued or running at once. Jobs can't open the sealed test set.
 
 ## Tests
 

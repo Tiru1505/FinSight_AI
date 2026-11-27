@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { api } from "../api/client";
-import type { ForecastRunSummary, SegmentMetrics } from "../api/types";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, api } from "../api/client";
+import type { ForecastJob, ForecastRunSummary, SegmentMetrics } from "../api/types";
 import { useApi } from "../api/useApi";
 import { formatDateTimeUtc, formatSession } from "../format";
 import { ForecastChart } from "./ForecastChart";
@@ -9,7 +9,62 @@ import { EmptyState, ErrorState, Loading } from "./States";
 const MODEL_LABEL: Record<string, string> = {
   persistence: "Persistence (no change)",
   historical_mean: "Historical mean (drift)",
+  xgboost: "XGBoost",
+  lstm: "LSTM",
 };
+const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "lstm"];
+
+/** Queues a job for this symbol and follows it. Training happens in finsight-worker. */
+function RunModelsButton({ symbol, onDone }: { symbol: string; onDone: () => void }) {
+  const [job, setJob] = useState<ForecastJob | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const timer = useRef<number | null>(null);
+  const active = job && (job.status === "queued" || job.status === "running");
+
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
+
+  const poll = (id: string) => {
+    timer.current = window.setTimeout(async () => {
+      try {
+        const next = await api.forecastJob(id);
+        setJob(next);
+        if (next.status === "queued" || next.status === "running") poll(id);
+        else onDone();
+      } catch (e) {
+        setError(e as ApiError);
+      }
+    }, 2000);
+  };
+
+  const start = async () => {
+    setError(null);
+    try {
+      const created = await api.createForecastJob([symbol]);
+      setJob(created);
+      poll(created.id);
+    } catch (e) {
+      setError(e as ApiError);
+    }
+  };
+
+  const waitingTooLong = job?.status === "queued" && Date.now() - new Date(job.created_at).getTime() > 8000;
+  return (
+    <div className="job">
+      <button className="btn btn-small" onClick={start} disabled={!!active}>
+        {active ? "Running…" : "Re-run models"}
+      </button>
+      {job && (
+        <span className={`small ${job.status === "failed" ? "bad-text" : "muted"}`} role="status">
+          {job.status === "queued" && (waitingTooLong ? "Queued. Is finsight-worker running?" : "Queued")}
+          {job.status === "running" && (job.progress ?? "Running")}
+          {job.status === "succeeded" && `Done ${formatDateTimeUtc(job.finished_at)}`}
+          {job.status === "failed" && `Failed: ${job.error ?? "unknown error"}`}
+        </span>
+      )}
+      {error && <span className="small bad-text" role="alert">{error.message}</span>}
+    </div>
+  );
+}
 
 const num = (v: number | null | undefined, digits = 1) => (v == null ? "n/a" : v.toFixed(digits));
 const pct = (v: number | null | undefined) => (v == null ? "n/a" : `${(v * 100).toFixed(1)}%`);
@@ -59,13 +114,15 @@ function MetricsTable({ runs, selected, onSelect }:
 
 export function ForecastPanel({ symbol }: { symbol: string }) {
   const [runsState, reload] = useApi((s) => api.forecasts(symbol, s), [symbol]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const runs = runsState.status === "success" ? runsState.data.items : [];
-  useEffect(() => {
-    if (runs.length && !runs.some((r) => r.id === selected)) {
-      setSelected((runs.find((r) => r.model_name === "historical_mean") ?? runs[0]!).id);
-    }
-  }, [runs, selected]);
+  // Selection is by model name so it survives a new batch of runs.
+  const [selectedModel, setSelectedModel] = useState("xgboost");
+  const runs = (runsState.status === "success" ? runsState.data.items : [])
+    .slice().sort((a, b) => MODEL_ORDER.indexOf(a.model_name) - MODEL_ORDER.indexOf(b.model_name));
+  const selected = (runs.find((r) => r.model_name === selectedModel) ?? runs[0])?.id ?? null;
+  const onSelect = (id: string) => {
+    const run = runs.find((r) => r.id === id);
+    if (run) setSelectedModel(run.model_name);
+  };
   const [detail] = useApi((s) => (selected ? api.forecastRun(selected, "validation", s) : Promise.resolve(null)),
     [selected]);
 
@@ -73,13 +130,14 @@ export function ForecastPanel({ symbol }: { symbol: string }) {
     <section className="card forecast" aria-labelledby="fc-title">
       <div className="card-head">
         <h2 id="fc-title">Forecast evaluation <span className="tag">research estimate</span></h2>
-        {runs[0] && (
-          <span className="muted small">
-            target {runs[0].target} · validation from {formatSession(runs[0].boundaries.validation_start)} ·
-            run {formatDateTimeUtc(runs[0].created_at)} · code {runs[0].code_version}
-          </span>
-        )}
+        <RunModelsButton symbol={symbol} onDone={reload} />
       </div>
+      {runs[0] && (
+        <p className="muted small meta-line">
+          target {runs[0].target} · validation from {formatSession(runs[0].boundaries.validation_start)} ·
+          batch {formatDateTimeUtc(runs[0].created_at)} · code {runs[0].code_version}
+        </p>
+      )}
 
       {runsState.status === "loading" && <Loading label="Loading forecast runs…" />}
       {runsState.status === "error" && <ErrorState error={runsState.error} onRetry={reload} />}
@@ -91,7 +149,7 @@ export function ForecastPanel({ symbol }: { symbol: string }) {
       )}
       {runs.length > 0 && (
         <>
-          <MetricsTable runs={runs} selected={selected} onSelect={setSelected} />
+          <MetricsTable runs={runs} selected={selected} onSelect={onSelect} />
           {detail.status === "loading" && <Loading label="Loading predictions…" />}
           {detail.status === "error" && <ErrorState error={detail.error} />}
           {detail.status === "success" && detail.data && (
