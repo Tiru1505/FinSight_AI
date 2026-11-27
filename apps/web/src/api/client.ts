@@ -1,6 +1,6 @@
 import type {
-  ErrorBody, ForecastJob, ForecastRunDetail, ForecastRunList, InstrumentList, Market, MarketData, ModelName, Ready,
-  Segment,
+  BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail, ForecastRunList, InstrumentList, Market,
+  MarketData, ModelName, Ready, Replay, Segment,
 } from "./types";
 
 /** An API failure with the backend's error code, or a network/parse failure. */
@@ -79,4 +79,25 @@ export const api = {
 
   forecastJob: (jobId: string, signal?: AbortSignal) =>
     request<ForecastJob>(`/api/v1/forecast-jobs/${encodeURIComponent(jobId)}`, signal),
+
+  backtests: (symbol: string, signal?: AbortSignal) =>
+    request<BacktestList>(`/api/v1/backtests?symbol=${encodeURIComponent(symbol)}`, signal),
+
+  backtest: (runId: string, signal?: AbortSignal) =>
+    request<BacktestDetail>(`/api/v1/backtests/${encodeURIComponent(runId)}`, signal),
+
+  runBacktest: (symbol: string, forecastModel: string, targetVol: number) =>
+    request<BacktestList>("/api/v1/backtests", undefined, [], {
+      method: "POST", body: { symbol, forecast_model: forecastModel, target_vol: targetVol },
+    }),
+
+  backtestCsvUrl: (runId: string) => `/api/v1/backtests/${encodeURIComponent(runId)}/csv`,
+
+  replay: (symbol: string, month?: string, signal?: AbortSignal) =>
+    request<Replay | null>(`/api/v1/replays?symbol=${encodeURIComponent(symbol)}${month ? `&month=${month}` : ""}`, signal),
+
+  runReplay: (symbol: string, month: string, cutoff?: string) =>
+    request<Replay>("/api/v1/replays", undefined, [], {
+      method: "POST", body: { symbol, month, ...(cutoff ? { cutoff } : {}) },
+    }),
 };

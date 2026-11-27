@@ -171,3 +171,101 @@ export interface ForecastJob {
   started_at: ISODateTime | null;
   finished_at: ISODateTime | null;
 }
+
+export type StrategyName =
+  | "cash" | "buy_and_hold" | "sma_trend" | "vol_target_realized" | "vol_target_model" | "model_direction";
+
+export interface BacktestMetrics {
+  sessions: number;
+  start: ISODate;
+  end: ISODate;
+  total_return: number;
+  cagr: number | null;
+  annual_volatility: number | null;
+  sharpe: number | null;
+  sharpe_se: number | null;
+  sortino: number | null;
+  max_drawdown: number;
+  avg_exposure: number;
+  trades: number;
+  annual_turnover: number;
+  costs_paid: number;
+  costs_pct_of_capital: number;
+  dividends_received: number;
+  final_equity: number;
+  signals_missing: number;
+  assumptions: { periods_per_year: number; risk_free_rate: number; returns: string };
+}
+
+export interface BacktestSummary {
+  id: string;
+  batch_id: string;
+  symbol: string;
+  strategy: StrategyName;
+  forecast_run_id: string | null;
+  period_start: ISODate;
+  period_end: ISODate;
+  period_label: string;
+  params: { target_vol?: number; forecast_model?: string; intervals?: string; sma_window?: number; vol_window?: number };
+  costs: { buy_fee_bps: number; sell_fee_bps: number; slippage_bps: number; note: string };
+  config: { initial_capital: number; max_weight: number; rebalance_band: number; fractional_shares: boolean };
+  metrics: BacktestMetrics;
+  notes: string[];
+  code_version: string;
+  created_at: ISODateTime;
+}
+
+export interface BacktestList {
+  items: BacktestSummary[];
+  label: string;
+}
+
+export interface BacktestPoint {
+  session_date: ISODate;
+  equity: number;
+  cash: number;
+  shares: number;
+  weight: number;
+  close: number;
+  drawdown: number;
+  trade_shares: number;
+  trade_cost: number;
+  dividend_cash: number;
+}
+
+export interface BacktestDetail extends BacktestSummary {
+  points: BacktestPoint[];
+}
+
+export interface ReplayScores {
+  month_end_date: ISODate;
+  actual_return: number;
+  median_forecast_return: number;
+  range_80: [number, number];
+  month_end_percentile: number;
+  month_end_in_80: boolean;
+  path_coverage_80: number;
+  median_error_pct: number;
+  direction_correct: boolean | null;
+  sessions_scored: number;
+}
+
+export interface ReplayModelRun {
+  id: string;
+  model: "random_walk" | "chronos2";
+  params: Record<string, unknown>;
+  scores: ReplayScores | null;
+  points: { session_date: ISODate; q10: number; q50: number; q90: number; actual: number | null }[];
+}
+
+export interface Replay {
+  symbol: string;
+  month: string;
+  cutoff: ISODate;
+  cutoff_price: number;
+  touches_test_period: boolean;
+  test_period_start: ISODate | null;
+  history: { session_date: ISODate; adj_close: number }[];
+  runs: ReplayModelRun[];
+  label: string;
+}

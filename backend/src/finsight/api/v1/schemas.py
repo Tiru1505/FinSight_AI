@@ -161,3 +161,93 @@ class ForecastJobOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+StrategyName = Literal["cash", "buy_and_hold", "sma_trend", "vol_target_realized", "vol_target_model",
+                       "model_direction"]
+
+
+class BacktestRequest(BaseModel):
+    """Runs over the forecast run's validation period only (the test set stays sealed)."""
+
+    symbol: str = Field(min_length=1, max_length=32, pattern=r"^[\^A-Za-z0-9.\-]+$")
+    forecast_model: Literal["chronos2", "xgboost_pooled", "xgboost", "lstm", "historical_mean"] = "chronos2"
+    target_vol: float = Field(0.15, ge=0.02, le=0.6, description="annualised volatility target")
+    rebalance_band: float = Field(0.05, ge=0.0, le=0.3)
+
+
+class BacktestSummary(BaseModel):
+    id: str
+    batch_id: str
+    symbol: str
+    strategy: StrategyName
+    forecast_run_id: str | None
+    period_start: date
+    period_end: date
+    period_label: str
+    params: dict
+    costs: dict
+    config: dict
+    metrics: dict
+    notes: list[str]
+    code_version: str
+    created_at: datetime
+
+
+class BacktestList(BaseModel):
+    items: list[BacktestSummary]
+    label: str = ("Paper-trading research on past data with illustrative costs. "
+                  "Past backtest results do not establish future returns. Not financial advice.")
+
+
+class BacktestPointOut(BaseModel):
+    session_date: date
+    equity: float
+    cash: float
+    shares: float
+    weight: float
+    close: float
+    drawdown: float
+    trade_shares: float
+    trade_cost: float
+    dividend_cash: float
+
+
+class BacktestDetail(BacktestSummary):
+    points: list[BacktestPointOut]
+
+
+class ReplayRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32, pattern=r"^[\^A-Za-z0-9.\-]+$")
+    month: str = Field(pattern=r"^(19|20)\d{2}-(0[1-9]|1[0-2])$", description="target month, YYYY-MM")
+    cutoff: date | None = Field(None, description="default: last session before the month")
+    models: list[Literal["random_walk", "chronos2"]] | None = None
+
+
+class ReplayPointOut(BaseModel):
+    session_date: date
+    q10: float
+    q50: float
+    q90: float
+    actual: float | None
+
+
+class ReplayModelRun(BaseModel):
+    id: str
+    model: str
+    params: dict
+    scores: dict | None
+    points: list[ReplayPointOut]
+
+
+class ReplayOut(BaseModel):
+    symbol: str
+    month: str
+    cutoff: date
+    cutoff_price: float
+    touches_test_period: bool
+    test_period_start: date | None
+    history: list[dict] = Field(description="adj_close for sessions up to the cutoff (for context)")
+    runs: list[ReplayModelRun]
+    label: str = ("Forecasts use only data up to the cutoff. Prices are adjusted closes. "
+                  "One month is an anecdote, not evidence of skill.")

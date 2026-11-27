@@ -377,3 +377,92 @@ same period* and calibration error are compared.)
   (batch `ca2e9527`, still stored, superseded in listings). Lesson: restart the API and worker after
   backend changes. Running uvicorn with `--reload` in dev would also help.
 - **Test set:** still sealed for every model.
+
+## D22: Backtesting (Phase 7)
+
+**Rules**
+- **Timing:** single instrument, long-only, daily. The target weight is decided at close *t* from data up
+  to *t* and executed at the open of *t+1* (slippage on the fill price plus fees). The last signal is never
+  executed. The period is the forecast run's validation segment [validation_start, test_start); signals stop
+  one session before its end, so no fill, price or forecast comes from the sealed test segment (tested).
+- **Prices:** Yahoo OHLC is split-adjusted, so share counts are consistent with no split events to process.
+  Cash dividends (`shares × dividend`) are credited at the ex-date close. Indices are traded as price-return
+  proxies with no dividends, which understates their total return.
+- **Costs:** illustrative assumptions, not fee schedules. India 12 bp buy and sell (securities
+  transaction tax, exchange and stamp charges dominate); US 1 bp; 5 bp slippage on both. The rebalance band
+  is 5% of weight, to avoid paying costs for tiny adjustments.
+- **Invariants (tested):** cash ≥ 0; 0 ≤ weight ≤ 1; equity = cash + shares × close; costs and slippage
+  account exactly for value lost on a round trip; exact hand-computed fills, fees, dividends and band
+  behaviour; the rule and model strategies' weights at *t* don't change when future prices or outcomes change.
+- **Metrics:** 252 periods per year and a 0% risk-free rate (stated in every result). The Sharpe standard
+  error uses Lo (2002), `sqrt((1 + SR²/2) / years)`, about 0.65 here.
+- **Strategies:** cash, buy_and_hold, sma_trend (200-session SMA on adj_close), vol_target_realized
+  (15% annualised target ÷ trailing 20-session realised volatility, capped at 1), vol_target_model (the same,
+  with sigma from the adaptive-conformal 80% band of the chosen model: `(hi − lo) / (2 × 1.2816) × √252`),
+  and model_direction (long if the point forecast is > 0).
+- **API:** `POST /api/v1/backtests` runs synchronously. It takes about 1 second per symbol over stored
+  forecasts, with inputs bounded by the schema. The list route filters by batch *and* instrument (a
+  dashboard check caught one CLI batch showing all symbols).
+
+**First results** (validation 2021-03-03 to 2024-01-11, Chronos-2 ranges, batch `26deeb8d`)
+
+| Strategy | Sharpe vs buy-and-hold (median, symbols better) | Max drawdown change (median) | Costs (median % of capital) |
+|---|---|---|---|
+| Vol target, trailing vol | **+0.15** (8/8, range +0.10 to +0.31) | 7.6 pp shallower | 0.81% |
+| Vol target, model ranges | +0.03 (4/8) | 7.1 pp shallower | 1.90% |
+| 200-day trend rule | −0.18 (2/8) | 2.2 pp shallower | 2.65% |
+| Model direction | −0.05 (1/8) | about the same | 0.91% |
+
+- **Volatility targeting with plain trailing volatility** improved risk-adjusted results on every symbol and
+  cut drawdowns sharply (NVDA −66% → −21%; AAPL −31% → −15%). It does so with lower exposure, so absolute
+  CAGR is lower on strong trends (NVDA 66% → 28%).
+- **Sizing from model ranges did not beat trailing volatility** on any symbol (median Sharpe −0.16; tied
+  on ^GSPC). The model's day-to-day width varies more, so it trades about 2.3× as often and pays more in costs.
+  Calibrated ranges are a good *risk description*, but they didn't make better position sizes than a 20-day
+  standard deviation.
+- **The trend rule** lost on Indian stocks mainly to whipsaw plus India's higher round-trip costs (5–6% of
+  capital over 3 years).
+- **Caveat:** every Sharpe difference above is smaller than about one standard error (~0.65), and this is one
+  2.9-year period. These are research observations, not evidence of a durable edge. Past results don't
+  establish future returns.
+
+## D23: Forecast replay / hindcast (Phase 7b)
+
+- **Purpose:** your idea. Pick a past cutoff, forecast every trading day through a target month
+  using only data up to the cutoff, and overlay the actual path. Future session *dates* come from the
+  exchange calendar (published in advance); their prices are never given to a model (tested by making
+  every later price absurd and checking the forecasts don't change).
+- **Models:**
+  - `random_walk`: log adj_close drifts at the 5-year mean daily log return, spread = 60-session
+    volatility × √k (normal).
+  - `chronos2`: zero-shot on log adj_close (up to 1,024 sessions of context), with native multi-step
+    output. Chronos-2 supports up to 1,024 steps, and a month takes about 0.2 s after a one-time
+    ~11 s load. Quantiles are 10–90% per step.
+- **Scores:** month-end percentile (approximate PIT, interpolated across the 9 quantiles, clamped to
+  0.05/0.95 outside the range), month-end inside the 80% range, share of the month's days inside the
+  range, |median − actual| / actual, and the sign of the median vs the actual month return.
+- **Test-period decision (you, 2026-11-27):** replays may target 2024 even though the sealed test period
+  starts 2024-01-12. Every replay stores `touches_test_period` and the `test_period_start` it was compared
+  with, and the dashboard shows a warning. **No model or parameter was changed in response to these
+  results.** The final test-set evaluation should be read with this in mind.
+- **2024, every month × 8 symbols** (cutoff = last session of the previous month; 96 replays per model;
+  all 192 flagged as touching the test period):
+
+| Model | Month-end inside 80% range | Days inside 80% range | Direction right | Model said "up" | Months that were up | Median month-end error |
+|---|---|---|---|---|---|---|
+| Random walk | **80.2%** | 74.5% | 60.4% | 100% | 60.4% | 3.97% |
+| Chronos-2 | 76.0% | 67.3% | 64.6% | 83.3% | 60.4% | 3.90% |
+
+- **Reading it:**
+  - The random walk's month-end ranges were almost perfectly calibrated (80.2% against a target of 80%).
+  - Its direction score equals the share of up months exactly, because its drift is always positive.
+    That's no skill, just the market's upward drift.
+  - Chronos-2's 4-point direction edge over that base rate is within noise for 96 months (standard
+    error about 5 points), and its fan is a little too narrow (76% / 67%).
+  - Month-end percentiles are spread fairly evenly across the 5 buckets for both models (17–23 per bucket
+    for Chronos-2, 16–23 for the random walk), which is what calibration looks like.
+  - The ranges are honest about uncertainty; neither model predicts where a month will end better than
+    "recent drift ± recent volatility".
+- **Example (dashboard):** INFY.NS, August 2024 from the 31 July cutoff. Both models gave about +1.5% with
+  roughly −8% to +12%. The actual path dropped below the 10% line in the 5 August global sell-off, then
+  ended at +4.0% (percentile 0.63, 71% of days inside the range).

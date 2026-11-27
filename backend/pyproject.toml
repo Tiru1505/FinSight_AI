@@ -38,6 +38,8 @@ finsight-download = "finsight.data.download_yfinance:main"
 finsight-import = "finsight.db.import_cli:main"
 finsight-forecast = "finsight.forecasting.cli:main"
 finsight-worker = "finsight.forecasting.worker:main"
+finsight-backtest = "finsight.backtesting.runner:main"
+finsight-replay = "finsight.forecasting.replay_store:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

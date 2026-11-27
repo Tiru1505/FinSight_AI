@@ -16,7 +16,9 @@ Forecasts are research estimates with uncertainty, never promises.
 | 5 | XGBoost and LSTM, artifacts, job queue | done |
 | 6 | Chronos-2 zero-shot | done |
 | 5b | Model improvements: 21y data, market context, pooled model, significance, conformal | **done** |
-| 7–10 | Backtest, PPO, RAG, deployment | not started |
+| 7 | Backtesting (paper trading) | done |
+| 7b | Forecast replay (hindcast) | **done** |
+| 8–10 | PPO, RAG, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -179,6 +181,55 @@ The dashboard lists the newest run of each model and warns if runs aren't compar
   95% CI for the relative MAE change (`vs mean` column).
 - **Calibrated intervals:** conformalised 80% intervals, calibrated only on walk-forward
   predictions realised before the validation period (`80% (calibrated)` column).
+
+## Backtesting (Phase 7)
+
+Paper trading only: nothing is sent to any broker.
+
+```bash
+.venv/Scripts/finsight-backtest
+```
+
+This runs six strategies per symbol over the latest forecast run's **validation** period
+(the test set stays sealed): cash, buy-and-hold, a 200-day trend rule, volatility targeting
+from trailing realised volatility, volatility targeting from a model's adaptively calibrated
+80% ranges (`--forecast-model`, default chronos2), and the model's direction forecast.
+
+- **Execution:** the signal is decided at close *t* from data up to *t* and filled at the open of *t+1*.
+- **Costs:** fees plus slippage are illustrative assumptions per market (India 12/12 bp, US 1/1 bp,
+  5 bp slippage), not real fee schedules.
+- **Prices:** dividends are credited as cash on the ex-date; prices are split-adjusted. Long-only,
+  with no leverage and a 5% rebalance band.
+- **Metrics:** CAGR, volatility, Sharpe with its standard error, Sortino, max drawdown, exposure,
+  trades, turnover and costs.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/backtests` | `{"symbol", "forecast_model"?, "target_vol"?, "rebalance_band"?}`; runs in about a second, returns 201 |
+| `GET /api/v1/backtests?symbol=` | Latest batch for the symbol |
+| `GET /api/v1/backtests/{id}` | Metrics plus the daily equity curve |
+| `GET /api/v1/backtests/{id}/csv` | Download the daily points |
+
+## Forecast replay (Phase 7b)
+
+Stand on a past date, forecast a month's daily path using only data up to then, and
+compare with what happened. Use the dashboard's **Forecast replay** panel, or:
+
+```bash
+.venv/Scripts/finsight-replay --symbols ^GSPC --month 2024-03
+```
+
+```bash
+.venv/Scripts/finsight-replay --year 2024
+```
+
+- **Models:** a random walk (5-year drift, 60-day volatility, normal) and zero-shot Chronos-2
+  on log adjusted prices, each giving a 10–90% fan for every future trading day.
+- **Scores:** the actual month-end's percentile in the forecast, whether it fell inside the 80%
+  range, the share of days inside the range, median error and direction.
+- **Test period:** replays that reach into the sealed test period (from 2024-01-12) are stored with
+  `touches_test_period = true` and show a warning. Don't tune models on them.
+- **API:** `POST /api/v1/replays` `{"symbol", "month", "cutoff"?, "models"?}` and `GET /api/v1/replays?symbol=&month=`.
 
 ## Tests
 

@@ -132,14 +132,16 @@ def interval_metrics(y, lo, hi) -> dict:
             "mean_width_bps": float(np.mean(hi - lo) * 1e4)}
 
 
-def adaptive_conformal(cal_scores, y, q_lo, q_hi, target_coverage: float = 0.8, gamma: float = 0.005) -> dict:
+def adaptive_conformal_bands(cal_scores, y, q_lo, q_hi, target_coverage: float = 0.8,
+                             gamma: float = 0.005) -> tuple[np.ndarray, np.ndarray, float]:
     """Adaptive conformal inference (Gibbs & Candès, 2021) for a sequence in time order.
 
     At step t the band is [q_lo - c_t, q_hi + c_t], where c_t is the (1 - alpha_t) quantile of
     all scores seen so far (calibration scores + scores of *already realised* steps). After the
     label for step t is realised, alpha moves toward the miss rate: alpha_{t+1} = alpha_t +
     gamma * (alpha - miss_t). For horizon 1 the label of step t is known at the next cutoff, so
-    each update uses only past information. gamma = 0.005 is a standard choice, not tuned here.
+    each band uses only past information. gamma = 0.005 is a standard choice, not tuned here.
+    Returns (lower, upper, final alpha).
     """
     y, lo, hi = (np.asarray(v, dtype=float) for v in (y, q_lo, q_hi))
     alpha = 1 - target_coverage
@@ -153,5 +155,10 @@ def adaptive_conformal(cal_scores, y, q_lo, q_hi, target_coverage: float = 0.8, 
         miss = float(y[t] < lo_adj[t] or y[t] > hi_adj[t])
         a_t = a_t + gamma * (alpha - miss)
         scores.append(max(lo[t] - y[t], y[t] - hi[t]))  # realised now; usable from step t+1
+    return lo_adj, hi_adj, a_t
+
+
+def adaptive_conformal(cal_scores, y, q_lo, q_hi, target_coverage: float = 0.8, gamma: float = 0.005) -> dict:
+    lo_adj, hi_adj, a_t = adaptive_conformal_bands(cal_scores, y, q_lo, q_hi, target_coverage, gamma)
     return interval_metrics(y, lo_adj, hi_adj) | {"gamma": gamma, "final_alpha": a_t,
                                                   "method": "adaptive conformal (Gibbs & Candes 2021)"}

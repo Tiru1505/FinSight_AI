@@ -21,7 +21,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 
+from finsight.api.v1.backtests import router as backtests_router
 from finsight.api.v1.forecasts import router as forecasts_router
+from finsight.api.v1.replays import router as replays_router
 from finsight.api.v1.routes import router as v1_router
 from finsight.api.v1.schemas import Health, Ready
 from finsight.core.config import REPO_ROOT
@@ -115,6 +117,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     app.include_router(v1_router)
     app.include_router(forecasts_router)
+    app.include_router(backtests_router)
+    app.include_router(replays_router)
     return app
 
 

@@ -159,6 +159,81 @@ class ForecastJob(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class BacktestRun(Base):
+    """One strategy backtested on one instrument over a fixed period (paper trading only)."""
+
+    __tablename__ = "backtest_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(String(36), index=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="RESTRICT"), index=True)
+    strategy: Mapped[str] = mapped_column(String(64))
+    forecast_run_id: Mapped[str | None] = mapped_column(ForeignKey("forecast_runs.id", ondelete="SET NULL"))
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    period_label: Mapped[str] = mapped_column(String(32))  # e.g. "validation"
+    params: Mapped[dict] = mapped_column(JSONB)
+    costs: Mapped[dict] = mapped_column(JSONB)
+    config: Mapped[dict] = mapped_column(JSONB)
+    metrics: Mapped[dict] = mapped_column(JSONB)
+    notes: Mapped[list] = mapped_column(JSONB)
+    code_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BacktestPoint(Base):
+    __tablename__ = "backtest_points"
+    __table_args__ = (
+        CheckConstraint("cash >= -0.000001", name="cash_nonnegative"),
+        CheckConstraint("weight >= -0.000001 AND weight <= 1.000001", name="weight_bounds"),
+    )
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("backtest_runs.id", ondelete="CASCADE"), primary_key=True)
+    session_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    equity: Mapped[float] = mapped_column(Double)
+    cash: Mapped[float] = mapped_column(Double)
+    shares: Mapped[float] = mapped_column(Double)
+    weight: Mapped[float] = mapped_column(Double)
+    close: Mapped[float] = mapped_column(Double)
+    drawdown: Mapped[float] = mapped_column(Double)
+    trade_shares: Mapped[float] = mapped_column(Double)
+    trade_cost: Mapped[float] = mapped_column(Double)
+    dividend_cash: Mapped[float] = mapped_column(Double)
+
+
+class ReplayRun(Base):
+    """A forecast replay: one model forecasting one month's daily path from a past cutoff.
+    `touches_test_period` records whether the forecast window overlaps the sealed test
+    segment of the current forecasting setup (kept as an audit trail)."""
+
+    __tablename__ = "replay_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="RESTRICT"), index=True)
+    model_name: Mapped[str] = mapped_column(String(32))
+    month: Mapped[str] = mapped_column(String(7))  # YYYY-MM
+    cutoff: Mapped[date] = mapped_column(Date)
+    cutoff_price: Mapped[float] = mapped_column(Double)
+    horizon_end: Mapped[date] = mapped_column(Date)
+    params: Mapped[dict] = mapped_column(JSONB)
+    scores: Mapped[dict | None] = mapped_column(JSONB)
+    touches_test_period: Mapped[bool] = mapped_column()
+    test_period_start: Mapped[date | None] = mapped_column(Date)
+    code_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ReplayPoint(Base):
+    __tablename__ = "replay_points"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("replay_runs.id", ondelete="CASCADE"), primary_key=True)
+    session_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    q10: Mapped[float] = mapped_column(Double)
+    q50: Mapped[float] = mapped_column(Double)
+    q90: Mapped[float] = mapped_column(Double)
+    actual: Mapped[float | None] = mapped_column(Double)
+
+
 class ForecastPrediction(Base):
     __tablename__ = "forecast_predictions"
 
