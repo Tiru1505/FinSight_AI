@@ -19,8 +19,8 @@ Forecasts are research estimates with uncertainty, never promises.
 | 7 | Backtesting (paper trading) | done |
 | 7b | Forecast replay (hindcast) | done |
 | 8 | PPO reinforcement-learning agent | done |
-| 9 | Research assistant (Gemini + ChromaDB RAG) | **done** |
-| 10 | Polish, auth, deployment | not started |
+| 9 | Research assistant (Gemini + ChromaDB RAG) | done |
+| 10 | Sign-in and roles, metrics, backups, production Docker, CI, deployment guide | **done** |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -289,6 +289,44 @@ How answers stay grounded:
 | `GET / POST /api/v1/documents`, `DELETE /api/v1/documents/{source_id}` | List, upload (multipart, with a rights note) and delete (database + vectors) |
 
 Tests never call Gemini: they use a fake client and offline providers.
+
+## Sign-in, operations and deployment (Phase 10)
+
+**Sign-in is required by default.** There are no built-in accounts, so create your own admin first
+(the password is asked for at a prompt, at least 12 characters):
+
+```bash
+.venv/Scripts/finsight-users create you@example.com --role admin
+.venv/Scripts/finsight-users create friend@example.com --role viewer   # read-only
+.venv/Scripts/finsight-users list
+```
+
+For purely local use you can turn sign-in off with `FINSIGHT_AUTH=disabled` in `.env`; the
+dashboard then shows "Local mode".
+
+- **Roles:** viewers see everything and can ask the assistant; only admins can re-run models
+  and backtests, run replays, and add or delete documents.
+- **Sessions:** HttpOnly, SameSite=Strict cookie; only a hash of the token is stored. Login
+  attempts are rate-limited; POST/DELETE requests from other sites are rejected.
+- **Metrics:** `GET /ops/metrics` (admin) gives request counts and p50/p95 latency per route,
+  job counts, documents and active sessions. Every request is logged as JSON with a request id.
+- **Vectors:** `finsight-docs reindex` rebuilds Chroma from the chunks in Postgres.
+- **Backups:** `scripts/backup.ps1` / `scripts/backup.sh` and the matching restore scripts. See
+  [docs/backup-and-recovery.md](docs/backup-and-recovery.md).
+- **Production:** `docker-compose.prod.yml` runs Caddy (automatic HTTPS), nginx with security
+  headers, the API (migrations on start), the worker, Postgres and Chroma. Step-by-step guide
+  with cost and secret notes: [docs/deployment.md](docs/deployment.md). Nothing has been deployed.
+- **Security model:** [docs/security.md](docs/security.md).
+- **CI:** `.github/workflows/ci.yml` runs migrations, `alembic check`, the backend tests against
+  Postgres, the frontend build, and (on pushes) the production image builds. No secrets needed.
+
+| Env variable | Default | Meaning |
+|---|---|---|
+| `FINSIGHT_AUTH` | `required` | `disabled` = no sign-in (local only) |
+| `FINSIGHT_SESSION_HOURS` | `12` | Session lifetime |
+| `FINSIGHT_COOKIE_SECURE` | `false` | `true` behind HTTPS (forced in production) |
+| `FINSIGHT_API_DOCS` | `true` | `/docs` and `/openapi.json` (off in production) |
+| `FINSIGHT_API_KEY` | unset | Optional admin service key, sent as `X-API-Key` |
 
 ## Tests
 

@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from finsight.api.deps import get_session, require_api_key
+from finsight.api.deps import get_session, require_admin, require_api_key
 from finsight.api.v1.schemas import (BacktestDetail, BacktestList, BacktestPointOut, BacktestRequest,
                                      BacktestSummary)
 from finsight.backtesting.engine import BacktestConfig
@@ -41,7 +41,7 @@ def _runs_for_batch(session: Session, batch_id: str, instrument_id: int, symbol:
     return [_summary(r, symbol) for r in runs]
 
 
-@router.post("/backtests", response_model=BacktestList, status_code=201,
+@router.post("/backtests", response_model=BacktestList, status_code=201, dependencies=[Depends(require_admin)],
              summary="Backtest all strategies on the validation period (fast; runs in the request)")
 def create_backtest(session: SessionDep, body: BacktestRequest) -> BacktestList:
     inst = queries.get_instrument(session, body.symbol)

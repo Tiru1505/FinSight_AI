@@ -21,3 +21,6 @@ chroma/
 node_modules/
 dist/
 *.tmp
+
+# database dumps (scripts/backup.*)
+backups/

@@ -1,0 +1,15 @@
+# Keep build contexts small and secret-free.
+.git
+.env
+.env.*
+!.env.example
+.venv
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+apps/web/dist
+data
+models
+backups
+chroma
+*.log

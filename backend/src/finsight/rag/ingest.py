@@ -189,3 +189,26 @@ def ingest(session: Session, store: VectorStore, embedder: Embedder, content: by
         {"document_id": doc_id, "source_id": meta.source_id, "ordinal": c.ordinal, "page": c.page or 0,
          "symbols": ",".join(doc.symbols), "suspicious": c.suspicious} for c in chunks])
     return doc
+
+
+def reindex(session: Session, store: VectorStore, embedder: Embedder, batch: int = 64) -> dict:
+    """Rebuild the vector store from Postgres, the source of truth for chunk text.
+
+    Use after losing the Chroma volume or switching embedding model. Each document is
+    re-embedded and upserted under its existing chunk ids, so running it twice is harmless.
+    """
+    docs = session.scalars(select(Document).order_by(Document.created_at)).all()
+    chunks_done = 0
+    for doc in docs:
+        rows = session.scalars(select(DocumentChunk).where(DocumentChunk.document_id == doc.id)
+                               .order_by(DocumentChunk.ordinal)).all()
+        for i in range(0, len(rows), batch):
+            part = rows[i:i + batch]
+            vectors = embedder.embed_documents([c.text for c in part])
+            store.upsert([c.id for c in part], vectors, [c.text for c in part], [
+                {"document_id": doc.id, "source_id": doc.source_id, "ordinal": c.ordinal, "page": c.page or 0,
+                 "symbols": ",".join(doc.symbols), "suspicious": c.suspicious} for c in part])
+        chunks_done += len(rows)
+        doc.embedding_model = embedder.name
+    return {"documents": len(docs), "chunks": chunks_done, "embedding_model": embedder.name,
+            "vector_count": store.count()}

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from finsight.api.deps import get_session, require_api_key
+from finsight.api.deps import get_session, require_admin, require_api_key
 from finsight.api.v1.schemas import (ForecastJobOut, ForecastJobRequest, ForecastRunDetail, ForecastRunList,
                                      ForecastRunSummary, PredictionOut)
 from finsight.core.errors import ApiError
@@ -81,7 +81,7 @@ def get_run(
 MAX_PENDING_JOBS = 5
 
 
-@router.post("/forecasts", response_model=ForecastJobOut, status_code=202,
+@router.post("/forecasts", response_model=ForecastJobOut, status_code=202, dependencies=[Depends(require_admin)],
              summary="Queue a forecast evaluation job (runs in finsight-worker, not in this request)")
 def create_job(session: SessionDep, body: ForecastJobRequest, response: Response) -> ForecastJobOut:
     symbols = []

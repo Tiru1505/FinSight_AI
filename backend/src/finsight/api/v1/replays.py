@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from finsight.api.deps import get_session, require_api_key
+from finsight.api.deps import get_session, require_admin, require_api_key
 from finsight.api.v1.schemas import ReplayModelRun, ReplayOut, ReplayPointOut, ReplayRequest
 from finsight.core.errors import ApiError
 from finsight.db import queries
@@ -42,7 +42,7 @@ def _out(session: Session, inst, runs: list[ReplayRun]) -> ReplayOut:
                      history=_history(session, inst.id, first.cutoff), runs=model_runs)
 
 
-@router.post("/replays", response_model=ReplayOut, status_code=201,
+@router.post("/replays", response_model=ReplayOut, status_code=201, dependencies=[Depends(require_admin)],
              summary="Forecast a month's daily path from a past cutoff and compare with what happened")
 def create_replay(session: SessionDep, body: ReplayRequest) -> ReplayOut:
     """Runs in the request: one forecast per model (~0.2 s). The first Chronos-2 use in an API

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { AssistantResult, ResearchDocument } from "../api/types";
 import { useApi } from "../api/useApi";
+import { useAuth } from "../auth";
 import { formatSession } from "../format";
 import { ErrorState, Loading } from "./States";
 
@@ -61,6 +62,7 @@ function Answer({ r }: { r: AssistantResult }) {
 }
 
 function Documents({ symbol }: { symbol: string }) {
+  const { isAdmin } = useAuth();
   const [state, reload] = useApi((s) => api.documents(symbol, s), [symbol]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -95,12 +97,12 @@ function Documents({ symbol }: { symbol: string }) {
               <span><strong>{d.title}</strong> <span className="muted small">· {d.publisher ?? "unknown"} ·
                 {d.published_date ? ` ${formatSession(d.published_date)}` : " undated"} · {d.chunk_count} chunks
                 {d.flags.length ? " · ⚠ flagged text" : ""}</span></span>
-              <button className="link small" onClick={() => remove(d)}>Delete</button>
+              {isAdmin && <button className="link small" onClick={() => remove(d)}>Delete</button>}
             </li>
           ))}
         </ul>
       )}
-      <form className="upload-form" onSubmit={(e) => { e.preventDefault(); void upload(e.currentTarget); }}>
+      {isAdmin ? <form className="upload-form" onSubmit={(e) => { e.preventDefault(); void upload(e.currentTarget); }}>
         <label>File (PDF, TXT, MD, HTML)<input name="file" type="file" accept=".pdf,.txt,.md,.html,.htm" required /></label>
         <label>Source ID<input name="source_id" required pattern="[A-Za-z0-9._\-]{1,128}" placeholder="infy-q2-fy27" /></label>
         <label>Title<input name="title" required maxLength={512} /></label>
@@ -112,7 +114,7 @@ function Documents({ symbol }: { symbol: string }) {
         <input type="hidden" name="symbols" value={symbol} />
         <button className="btn btn-small" type="submit" disabled={busy}>{busy ? "Indexing…" : "Add document"}</button>
         {error && <span className="small bad-text" role="alert">{error.message}</span>}
-      </form>
+      </form> : <p className="muted small">Only admins can add or delete documents.</p>}
     </details>
   );
 }

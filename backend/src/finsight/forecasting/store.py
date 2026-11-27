@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import subprocess
 import uuid
 
@@ -30,6 +31,8 @@ def load_bars(session: Session, symbol: str) -> tuple[Instrument, pd.DataFrame]:
 
 
 def code_version() -> str:
+    if os.environ.get("FINSIGHT_CODE_VERSION"):  # set at image build time; containers have no .git
+        return os.environ["FINSIGHT_CODE_VERSION"]
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT,
                              capture_output=True, text=True, timeout=5, check=True).stdout.strip()

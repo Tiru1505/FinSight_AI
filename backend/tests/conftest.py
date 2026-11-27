@@ -20,6 +20,11 @@ def _no_external_ai(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("FINSIGHT_LLM_PROVIDER", "mock")
     monkeypatch.setenv("FINSIGHT_EMBEDDINGS", "hashing")
+    # Most tests exercise features, not sign-in; auth tests switch this to "required" explicitly.
+    monkeypatch.setenv("FINSIGHT_AUTH", "disabled")
+    monkeypatch.delenv("FINSIGHT_API_KEY", raising=False)
+    monkeypatch.delenv("FINSIGHT_API_DOCS", raising=False)  # the production image sets it to false
+    monkeypatch.delenv("FINSIGHT_COOKIE_SECURE", raising=False)
 
 
 def make_yf_frame(start: str = "2024-01-02", periods: int = 30, tz: str = "America/New_York",

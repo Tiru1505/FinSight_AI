@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { BacktestSummary } from "../api/types";
 import { useApi } from "../api/useApi";
+import { useAuth } from "../auth";
 import { formatSession } from "../format";
 import { EquityChart } from "./EquityChart";
 import { EmptyState, ErrorState, Loading } from "./States";
@@ -64,6 +65,7 @@ function Table({ runs, selected, onSelect }:
 }
 
 export function BacktestPanel({ symbol }: { symbol: string }) {
+  const { isAdmin } = useAuth();
   const [state, reload] = useApi((s) => api.backtests(symbol, s), [symbol]);
   const [selectedStrategy, setSelectedStrategy] = useState("vol_target_realized");
   const [running, setRunning] = useState(false);
@@ -96,7 +98,7 @@ export function BacktestPanel({ symbol }: { symbol: string }) {
       <div className="card-head">
         <h2 id="bt-title">Backtest <span className="tag">paper trading</span></h2>
         <div className="job">
-          <button className="btn btn-small" onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run backtest"}</button>
+          {isAdmin && <button className="btn btn-small" onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run backtest"}</button>}
           {runError && <span className="small bad-text" role="alert">{runError.message}</span>}
         </div>
       </div>

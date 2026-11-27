@@ -1,0 +1,109 @@
+# Production stack for one Linux VM: caddy (TLS) -> web (nginx + SPA) -> api -> postgres/chroma,
+# plus the forecast worker. Only caddy publishes ports. See docs/deployment.md before using it.
+#   cp .env.example .env.prod   # then fill in the REQUIRED values
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+name: finsight-prod
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/api/Dockerfile
+    args:
+      CODE_VERSION: ${CODE_VERSION:-unknown}
+  image: finsight-api:${CODE_VERSION:-local}
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finsight}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-finsight}
+    CHROMA_HOST: chroma
+    CHROMA_PORT: "8000"
+    FINSIGHT_AUTH: required
+    FINSIGHT_COOKIE_SECURE: "true"
+    FINSIGHT_API_DOCS: "false"
+    FINSIGHT_SESSION_HOURS: ${FINSIGHT_SESSION_HOURS:-12}
+    FINSIGHT_CORS_ORIGINS: https://${FINSIGHT_DOMAIN:?set FINSIGHT_DOMAIN}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    FINSIGHT_API_KEY: ${FINSIGHT_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-001}
+    FINSIGHT_LLM_PROVIDER: ${FINSIGHT_LLM_PROVIDER:-auto}
+    FINSIGHT_EMBEDDINGS: ${FINSIGHT_EMBEDDINGS:-auto}
+  volumes:
+    - appdata:/app/data
+    - appmodels:/app/models
+  depends_on:
+    postgres: { condition: service_healthy }
+    chroma: { condition: service_healthy }
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finsight}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-finsight}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    restart: unless-stopped
+    environment:
+      ANONYMIZED_TELEMETRY: "FALSE"
+    volumes:
+      - chromadata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf \"GET /api/v2/heartbeat HTTP/1.0\r\n\r\n\" >&3 && grep -q 200 <&3' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *app
+    command: ["api"]
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    healthcheck: { disable: true }
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web/Dockerfile
+    image: finsight-web:${CODE_VERSION:-local}
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      FINSIGHT_DOMAIN: ${FINSIGHT_DOMAIN:?set FINSIGHT_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [web]
+
+volumes:
+  pgdata:
+  chromadata:
+  appdata:
+  appmodels:
+  caddydata:
+  caddyconfig:

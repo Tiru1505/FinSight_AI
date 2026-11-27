@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from finsight.api.deps import get_session, require_api_key
+from finsight.api.deps import get_session, require_admin, require_api_key
 from finsight.core.errors import ApiError
 from finsight.db.models import Document
 from finsight.rag.assistant import MAX_QUESTION_CHARS, answer_question
@@ -96,7 +96,8 @@ def list_documents(session: SessionDep, symbol: Annotated[str | None, Query(max_
     return {"items": [_doc_out(d) for d in docs]}
 
 
-@router.post("/documents", status_code=201, summary="Upload a document you are allowed to use")
+@router.post("/documents", status_code=201, summary="Upload a document you are allowed to use",
+             dependencies=[Depends(require_admin)])
 async def upload_document(
     request: Request, session: SessionDep,
     file: UploadFile = File(...),
@@ -122,7 +123,8 @@ async def upload_document(
     return _doc_out(doc)
 
 
-@router.delete("/documents/{source_id}", summary="Delete a document and its vectors")
+@router.delete("/documents/{source_id}", summary="Delete a document and its vectors",
+               dependencies=[Depends(require_admin)])
 def remove_document(request: Request, session: SessionDep,
                     source_id: Annotated[str, Path(pattern=SOURCE_ID)]) -> dict:
     _, _, store = _rag(request)

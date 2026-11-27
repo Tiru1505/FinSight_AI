@@ -44,6 +44,10 @@ async function request<T>(path: string, signal?: AbortSignal, okStatuses: number
   }
   if (res.ok || okStatuses.includes(res.status)) return body as T;
   if (isErrorBody(body)) {
+    if (res.status === 401 && body.error.code === "unauthorized") {
+      // Session missing or expired: let the app show the sign-in screen.
+      window.dispatchEvent(new CustomEvent("finsight:unauthorized"));
+    }
     throw new ApiError(res.status, body.error.code, body.error.message, body.error.request_id);
   }
   if ([502, 503, 504].includes(res.status)) {
@@ -54,8 +58,22 @@ async function request<T>(path: string, signal?: AbortSignal, okStatuses: number
   throw new ApiError(res.status, "http_error", `Unexpected response (HTTP ${res.status}).`);
 }
 
+export interface Me {
+  auth: "required" | "disabled";
+  user: { email: string; role: "admin" | "viewer"; kind: string } | null;
+}
+
 export const api = {
   ready: (signal?: AbortSignal) => request<Ready>("/ready", signal, [503]),
+
+  me: (signal?: AbortSignal) => request<Me>("/api/v1/auth/me", signal),
+
+  login: (email: string, password: string) =>
+    request<{ email: string; role: string }>("/api/v1/auth/login", undefined, [], {
+      method: "POST", body: { email, password },
+    }),
+
+  logout: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", undefined, [], { method: "POST" }),
 
   instruments: (market?: Market, signal?: AbortSignal) =>
     request<InstrumentList>(`/api/v1/instruments${market ? `?market=${market}` : ""}`, signal),

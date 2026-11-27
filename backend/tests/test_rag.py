@@ -279,3 +279,17 @@ def test_chroma_store_roundtrip():
     store.delete_document("d1")
     assert store.count() == 1
     client.delete_collection("finsight_chunks__" + name)
+
+
+@pytest.mark.db
+def test_reindex_rebuilds_a_lost_vector_store(loaded):
+    from finsight.rag.ingest import reindex
+    factory, store, emb = loaded
+    before = dict(store.rows)
+    fresh = InMemoryStore()  # e.g. the Chroma volume was lost
+    with factory.begin() as s:
+        out = reindex(s, fresh, emb)
+    assert out["documents"] == 3 and out["chunks"] == len(before) == fresh.count()
+    assert set(fresh.rows) == set(before)
+    with factory.begin() as s:  # idempotent
+        assert reindex(s, fresh, emb)["vector_count"] == len(before)

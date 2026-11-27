@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { ForecastJob, ForecastRunSummary, SegmentMetrics } from "../api/types";
 import { useApi } from "../api/useApi";
+import { useAuth } from "../auth";
 import { formatDateTimeUtc, formatSession } from "../format";
 import { ForecastChart } from "./ForecastChart";
 import { EmptyState, ErrorState, Loading } from "./States";
@@ -140,6 +141,7 @@ function MetricsTable({ runs, selected, onSelect }:
 }
 
 export function ForecastPanel({ symbol }: { symbol: string }) {
+  const { isAdmin } = useAuth();
   const [runsState, reload] = useApi((s) => api.forecasts(symbol, s), [symbol]);
   // Selection is by model name so it survives a new batch of runs.
   const [selectedModel, setSelectedModel] = useState("xgboost");
@@ -157,7 +159,7 @@ export function ForecastPanel({ symbol }: { symbol: string }) {
     <section className="card forecast" aria-labelledby="fc-title">
       <div className="card-head">
         <h2 id="fc-title">Forecast evaluation <span className="tag">research estimate</span></h2>
-        <RunModelsButton symbol={symbol} onDone={reload} />
+        {isAdmin && <RunModelsButton symbol={symbol} onDone={reload} />}
       </div>
       {runs[0] && (
         <p className="muted small meta-line">

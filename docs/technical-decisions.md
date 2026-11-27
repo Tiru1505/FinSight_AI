@@ -555,3 +555,37 @@ same period* and calibration error are compared.)
     injection, and declined to give buy advice.
 - **Tests never call Gemini:** an autouse fixture removes the key and forces offline providers. A fake
   client tests the Gemini code paths (call arguments, schema, 429 retries, embedding normalisation).
+
+## D26: Sign-in, operations and deployment (Phase 10)
+
+- **Auth is built in, not outsourced.** With one small app and a handful of users, an identity
+  provider would add a dependency and an external sign-in page for little gain. Passwords use stdlib
+  `hashlib.scrypt` (N=2^15, r=8, p=1, 16-byte salt), so no new crypto package. Sessions are opaque
+  random tokens in an HttpOnly, SameSite=Strict cookie, stored as SHA-256 (`user_sessions`, migration
+  0007). Opaque server-side sessions were chosen over JWTs so sign-out, password changes and disabling
+  a user take effect immediately.
+- **Roles:** `admin` and `viewer`. Every route needs at least a viewer. Anything that writes or spends
+  compute (forecast jobs, backtests, replays, document upload/delete) needs an admin. The UI hides admin
+  controls, but the API is the enforcement point. `FINSIGHT_AUTH=disabled` keeps the earlier
+  no-sign-in local workflow; it's the default in tests only.
+- **CSRF:** SameSite=Strict plus an Origin/Referer allow-list (or same host) on unsafe methods.
+  Requests without either header (curl, scripts) pass; they can't carry a browser's cookie cross-site.
+- **Rate limiting:** in memory, 8 failures per 15 min per IP and per email, plus nginx `limit_req`.
+  Per process, so production runs one uvicorn worker by default (enough for a few users).
+- **Metrics without Prometheus:** an admin-only `/ops/metrics` JSON (per route template, never raw
+  paths, so ids don't explode the key space) plus DB counts. Prometheus/Grafana would be heavier than
+  the app for this scale. JSON request logs with request ids are the long-term record.
+- **Chroma is derived data.** `finsight-docs reindex` rebuilds it from `document_chunks`, so backups
+  cover Postgres only (`pg_dump -Fc`, 14 kept; restore verified into a scratch database on 2026-11-27).
+- **Production images:** `python:3.13-slim` with CPU torch from the PyTorch index (the default Linux
+  wheel pulls about 3 GB of CUDA libraries), the full lock installed with `--no-deps`, an editable
+  install so `REPO_ROOT` stays `/app`, a non-root user, and migrations on API start. The worker waits for
+  migrations to reach head. The web image is a Node build served by `nginx-unprivileged` with CSP and other
+  headers, proxying `/api` on the same origin (no CORS in production). Caddy terminates TLS with
+  automatic certificates. Only Caddy publishes ports. `FINSIGHT_CODE_VERSION` replaces `git describe`
+  inside containers.
+- **CI:** GitHub Actions with a Postgres service. It runs migrations plus `alembic check` and all tests
+  except `live`. Tests force offline AI providers and use synthetic data, so no secrets are needed.
+  On pushes to main it also builds both images (never pushed).
+- **Deployment:** documented for one Ubuntu VM (`docs/deployment.md`), with cost and secret notes.
+  Nothing was deployed and no cloud resources were created.

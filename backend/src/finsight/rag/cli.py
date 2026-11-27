@@ -6,6 +6,7 @@
     finsight-docs list
     finsight-docs delete infy-q2-fy27
     finsight-docs ask "What did Infosys say about guidance?"
+    finsight-docs reindex      # rebuild Chroma vectors from the chunks stored in Postgres
 
 Add only documents you're allowed to use. Gemini is used when GEMINI_API_KEY is set in
 .env; otherwise offline hashing embeddings and an extractive mock answerer are used.
@@ -26,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     from finsight.db.models import Document
     from finsight.db.session import make_engine, make_session_factory
     from finsight.rag.assistant import answer_question
-    from finsight.rag.ingest import DocumentMeta, delete_document, guess_mime, ingest
+    from finsight.rag.ingest import DocumentMeta, delete_document, guess_mime, ingest, reindex
     from finsight.rag.providers import make_embedder, make_llm
     from finsight.rag.vectorstore import ChromaStore
 
@@ -44,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list")
     d = sub.add_parser("delete")
     d.add_argument("source_id")
+    sub.add_parser("reindex")
     q = sub.add_parser("ask")
     q.add_argument("question")
     args = p.parse_args(argv)
@@ -68,6 +70,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "delete":
         with factory.begin() as s:
             print("deleted" if delete_document(s, store, args.source_id) else "not found")
+    elif args.cmd == "reindex":
+        with factory.begin() as s:
+            print(json.dumps(reindex(s, store, embedder)))
     else:
         with factory.begin() as s:
             r = answer_question(s, store, embedder, make_llm(), args.question)

@@ -47,6 +47,7 @@ finsight-backtest = "finsight.backtesting.runner:main"
 finsight-replay = "finsight.forecasting.replay_store:main"
 finsight-rl = "finsight.rl.train:main"
 finsight-docs = "finsight.rag.cli:main"
+finsight-users = "finsight.core.users_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

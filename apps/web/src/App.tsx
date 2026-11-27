@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api/client";
+import { UserMenu } from "./auth";
 import type { Instrument, Market, MarketData } from "./api/types";
 import { useApi } from "./api/useApi";
 import { AssistantPanel } from "./components/AssistantPanel";
@@ -140,7 +141,7 @@ export default function App() {
           <img src="/favicon.svg" alt="" width={22} height={22} />
           <span>FinSight AI</span>
         </div>
-        <StatusBadge />
+        <span className="topbar-right"><StatusBadge /><UserMenu /></span>
       </header>
       <p className="disclaimer" role="note">
         Educational research and paper trading only. Not financial advice. Data may be delayed or revised.

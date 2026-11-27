@@ -16,17 +16,20 @@ from contextlib import asynccontextmanager
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 
+from finsight.api.deps import require_admin
 from finsight.api.v1.assistant import router as assistant_router
+from finsight.api.v1.auth import router as auth_router
 from finsight.api.v1.backtests import router as backtests_router
 from finsight.api.v1.forecasts import router as forecasts_router
 from finsight.api.v1.replays import router as replays_router
 from finsight.api.v1.routes import router as v1_router
 from finsight.api.v1.schemas import Health, Ready
+from finsight.core import metrics
 from finsight.core.config import REPO_ROOT
 from finsight.core.errors import install_error_handlers
 from finsight.db.session import make_engine, make_session_factory
@@ -70,17 +73,22 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         yield
         app.state.engine.dispose()
 
+    docs_on = os.environ.get("FINSIGHT_API_DOCS", "true").lower() == "true"  # set false in production
     app = FastAPI(
         title="FinSight AI API",
-        version="0.3.0",
+        version="1.0.0",
         description="Educational, paper-trading research API. Not financial advice.",
         lifespan=lifespan,
+        docs_url="/docs" if docs_on else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs_on else None,
     )
     install_error_handlers(app)
 
     origins = os.environ.get("FINSIGHT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
-                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-API-Key", "Content-Type"])
+                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-API-Key", "Content-Type"],
+                       allow_credentials=True)
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
@@ -89,6 +97,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         response = await call_next(request)
         ms = round((time.perf_counter() - t0) * 1000, 1)
         response.headers["X-Request-ID"] = request.state.request_id
+        route = request.scope.get("route")  # template like /api/v1/forecasts/{run_id}, never raw ids
+        metrics.record(getattr(route, "path", "unmatched"), request.method, response.status_code, ms)
         log.info("request", extra={"extra_fields": {
             "request_id": request.state.request_id, "method": request.method,
             "path": request.url.path, "status": response.status_code, "ms": ms}})
@@ -116,11 +126,26 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         body = Ready(status="ready" if ok else "not_ready", checks=checks)
         return body if ok else JSONResponse(body.model_dump(), status_code=503)
 
+    @app.get("/ops/metrics", tags=["ops"], summary="Request counts, latency and job/document totals (admin)",
+             dependencies=[Depends(require_admin)])
+    def ops_metrics(request: Request) -> dict:
+        out = metrics.snapshot()
+        with request.app.state.engine.connect() as conn:
+            jobs = dict(conn.execute(text("SELECT status, count(*) FROM forecast_jobs GROUP BY status")).all())
+            out["forecast_jobs"] = {k: int(v) for k, v in jobs.items()}
+            out["documents"] = int(conn.execute(text("SELECT count(*) FROM documents")).scalar() or 0)
+            out["assistant_queries_24h"] = int(conn.execute(text(
+                "SELECT count(*) FROM assistant_queries WHERE created_at > now() - interval '24 hours'")).scalar() or 0)
+            out["active_sessions"] = int(conn.execute(text(
+                "SELECT count(*) FROM user_sessions WHERE expires_at > now()")).scalar() or 0)
+        return out
+
     app.include_router(v1_router)
     app.include_router(forecasts_router)
     app.include_router(backtests_router)
     app.include_router(replays_router)
     app.include_router(assistant_router)
+    app.include_router(auth_router)
     return app
 
 
