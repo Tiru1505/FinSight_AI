@@ -66,6 +66,50 @@ class BacktestResult:
     notes: list[str] = field(default_factory=list)
 
 
+def execute_at_open(cash: float, shares: float, open_price: float, target: float, costs: CostModel,
+                    cfg: BacktestConfig) -> tuple[float, float, float, float]:
+    """Move toward `target` weight at `open_price` with slippage, fees, the cash limit and the
+    rebalance band. Shared by the backtester and the RL environment so both use identical rules.
+    Returns (cash, shares, signed quantity traded, cost incurred)."""
+    o = open_price
+    equity_open = cash + shares * o
+    current_w = shares * o / equity_open if equity_open > 0 else 0.0
+    if not (abs(target - current_w) > cfg.rebalance_band or (target == 0 and shares > 0)):
+        return cash, shares, 0.0, 0.0
+    delta_value = target * equity_open - shares * o
+    if delta_value > 0:  # buy
+        price = o * (1 + costs.slippage_bps / 1e4)
+        fee = costs.buy_fee_bps / 1e4
+        qty = min(delta_value / price, cash / (price * (1 + fee)))
+        if not cfg.fractional_shares:
+            qty = float(np.floor(qty))
+        spend = qty * price
+        cost = spend * fee + qty * (price - o)
+        cash -= spend + spend * fee
+        shares += qty
+    else:  # sell
+        price = o * (1 - costs.slippage_bps / 1e4)
+        fee = costs.sell_fee_bps / 1e4
+        qty = min(-delta_value / o, shares)
+        if not cfg.fractional_shares and target > 0:
+            qty = float(np.floor(qty))
+        proceeds = qty * price
+        cost = proceeds * fee + qty * (o - price)
+        cash += proceeds - proceeds * fee
+        shares -= qty
+        qty = -qty
+    if cash < -1e-6:
+        raise AssertionError("cash went negative")
+    return cash, shares, (qty if abs(qty) > 0 else 0.0), (cost if abs(qty) > 0 else 0.0)
+
+
+def credit_dividend(cash: float, shares: float, dividend: float) -> tuple[float, float]:
+    """Cash dividend on the ex-date close (Yahoo amounts are per split-adjusted share)."""
+    if dividend > 0 and shares > 0:
+        return cash + shares * dividend, shares * dividend
+    return cash, 0.0
+
+
 def run_backtest(bars: pd.DataFrame, target_weights: pd.Series, costs: CostModel,
                  cfg: BacktestConfig = BacktestConfig()) -> BacktestResult:
     """`bars`: one instrument, sorted, columns session_date, open, close, dividends.
@@ -87,44 +131,16 @@ def run_backtest(bars: pd.DataFrame, target_weights: pd.Series, costs: CostModel
 
         # 1) execute yesterday's decision at today's open
         if pending is not None and i > 0:
-            equity_open = cash + shares * o
-            current_w = shares * o / equity_open if equity_open > 0 else 0.0
-            if abs(pending - current_w) > cfg.rebalance_band or (pending == 0 and shares > 0):
-                desired_value = pending * equity_open
-                delta_value = desired_value - shares * o
-                if delta_value > 0:  # buy
-                    price = o * (1 + costs.slippage_bps / 1e4)
-                    fee = costs.buy_fee_bps / 1e4
-                    qty = min(delta_value / price, cash / (price * (1 + fee)))
-                    if not cfg.fractional_shares:
-                        qty = np.floor(qty)
-                    spend = qty * price
-                    cost = spend * fee + qty * (price - o)
-                    cash -= spend + spend * fee
-                    shares += qty
-                else:  # sell
-                    price = o * (1 - costs.slippage_bps / 1e4)
-                    fee = costs.sell_fee_bps / 1e4
-                    qty = min(-delta_value / o, shares)
-                    if not cfg.fractional_shares and pending > 0:
-                        qty = np.floor(qty)
-                    proceeds = qty * price
-                    cost = proceeds * fee + qty * (o - price)
-                    cash += proceeds - proceeds * fee
-                    shares -= qty
-                    qty = -qty
-                if abs(qty) > 0:
-                    trades += 1
-                    trade_shares, trade_cost = qty, cost
-                    costs_paid += cost
-            if cash < -1e-6:
-                raise AssertionError("cash went negative")
+            cash, shares, qty, cost = execute_at_open(cash, shares, o, pending, costs, cfg)
+            if qty != 0:
+                trades += 1
+                trade_shares, trade_cost = qty, cost
+                costs_paid += cost
 
         # 2) dividends on the ex-date (credited at the close)
         div = float(bar.get("dividends") or 0.0)
-        if div > 0 and shares > 0:
-            cash += shares * div
-            divs += shares * div
+        cash, received = credit_dividend(cash, shares, div)
+        divs += received
 
         # 3) mark to market at the close
         equity = cash + shares * c

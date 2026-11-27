@@ -164,7 +164,7 @@ class ForecastJobOut(BaseModel):
 
 
 StrategyName = Literal["cash", "buy_and_hold", "sma_trend", "vol_target_realized", "vol_target_model",
-                       "model_direction"]
+                       "model_direction", "ppo"]
 
 
 class BacktestRequest(BaseModel):

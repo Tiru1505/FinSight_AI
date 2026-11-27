@@ -173,7 +173,7 @@ export interface ForecastJob {
 }
 
 export type StrategyName =
-  | "cash" | "buy_and_hold" | "sma_trend" | "vol_target_realized" | "vol_target_model" | "model_direction";
+  | "cash" | "buy_and_hold" | "sma_trend" | "vol_target_realized" | "vol_target_model" | "model_direction" | "ppo";
 
 export interface BacktestMetrics {
   sessions: number;
@@ -235,37 +235,4 @@ export interface BacktestPoint {
 
 export interface BacktestDetail extends BacktestSummary {
   points: BacktestPoint[];
-}
-
-export interface ReplayScores {
-  month_end_date: ISODate;
-  actual_return: number;
-  median_forecast_return: number;
-  range_80: [number, number];
-  month_end_percentile: number;
-  month_end_in_80: boolean;
-  path_coverage_80: number;
-  median_error_pct: number;
-  direction_correct: boolean | null;
-  sessions_scored: number;
-}
-
-export interface ReplayModelRun {
-  id: string;
-  model: "random_walk" | "chronos2";
-  params: Record<string, unknown>;
-  scores: ReplayScores | null;
-  points: { session_date: ISODate; q10: number; q50: number; q90: number; actual: number | null }[];
-}
-
-export interface Replay {
-  symbol: string;
-  month: string;
-  cutoff: ISODate;
-  cutoff_price: number;
-  touches_test_period: boolean;
-  test_period_start: ISODate | null;
-  history: { session_date: ISODate; adj_close: number }[];
-  runs: ReplayModelRun[];
-  label: string;
 }

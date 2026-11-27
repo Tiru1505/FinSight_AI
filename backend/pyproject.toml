@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "httpx==0.29.0"]
 # Chronos-2 (Phase 6). Optional: pulls transformers; weights download on first use.
+rl = ["stable-baselines3==2.9.2", "gymnasium==1.4.0"]
 chronos = [
     "chronos-forecasting==2.3.2",
     "transformers==5.22.2",
@@ -40,6 +41,7 @@ finsight-forecast = "finsight.forecasting.cli:main"
 finsight-worker = "finsight.forecasting.worker:main"
 finsight-backtest = "finsight.backtesting.runner:main"
 finsight-replay = "finsight.forecasting.replay_store:main"
+finsight-rl = "finsight.rl.train:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -21,10 +21,11 @@ def load_bars(session: Session, symbol: str) -> tuple[Instrument, pd.DataFrame]:
         raise ValueError(f"unknown symbol {symbol}")
     rows = session.execute(
         select(DailyBar.session_date, DailyBar.open, DailyBar.high, DailyBar.low, DailyBar.close,
-               DailyBar.adj_close, DailyBar.volume, DailyBar.snapshot_id)
+               DailyBar.adj_close, DailyBar.volume, DailyBar.dividends, DailyBar.snapshot_id)
         .where(DailyBar.instrument_id == inst.id).order_by(DailyBar.session_date)).all()
     bars = pd.DataFrame(rows, columns=["session_date", "open", "high", "low", "close", "adj_close",
-                                       "volume", "snapshot_id"])
+                                       "volume", "dividends", "snapshot_id"])
+    bars["dividends"] = bars["dividends"].fillna(0.0)
     return inst, bars
 
 

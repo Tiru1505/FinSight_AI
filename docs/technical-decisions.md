@@ -466,3 +466,53 @@ same period* and calibration error are compared.)
 - **Example (dashboard):** INFY.NS, August 2024 from the 31 July cutoff. Both models gave about +1.5% with
   roughly −8% to +12%. The actual path dropped below the 10% line in the 5 August global sell-off, then
   ended at +4.0% (percentile 0.63, 71% of days inside the range).
+
+## D24: PPO reinforcement-learning agent (Phase 8)
+
+- **Libraries:** stable-baselines3 2.9.2 and gymnasium 1.4.0 (both at least four weeks old; `pip check`
+  is clean with torch 2.15). An optional `rl` extra. APIs were checked against the installed signatures
+  and the SB3 docs: `PPO(..., seed=, device="cpu")`, Gymnasium `reset(seed, options)` and a 5-tuple `step`.
+- **Environment** (`finsight.rl.env.TradingEnv`): one instrument, Discrete(3).
+  - Actions: HOLD = no order, BUY = target weight 1.0, SELL = target 0.0. These are target positions,
+    not share increments. Long-only, no leverage.
+  - Observation: features-v2 at the close of *t*, standardised with a scaler fitted on training dates
+    only and clipped to ±5, plus the current weight.
+  - Execution: the order fills at the open of *t+1*, with dividends at the *t+1* close and marking at
+    the *t+1* close. It goes through `execute_at_open` / `credit_dividend`, now shared with the backtester,
+    so costs, slippage, the cash limit and the 5% band are identical. A parity test checks that random
+    action sequences give the same equity path and costs in both.
+  - Reward: 100 × log(equity_{t+1} / equity_t) after costs, with no risk penalty (the option exists).
+    Rewards sum exactly to the log total return (tested).
+  - Episodes: random 252-session windows inside the training period, seeded.
+- **Periods:** train = first complete features to the day before validation_start (2021-03-03);
+  evaluation = validation, once per seed, with the deterministic policy; test = sealed, not used.
+- **PPO settings (fixed, not tuned):** n_steps 2048, batch 256, 10 epochs, learning rate 3e-4, gamma 0.99,
+  ent_coef 0.01, MLP 64-64, 100,000 steps, seeds 0/1/2. Same-seed runs give identical policies (tested).
+  About 62 s per seed on CPU; 25 minutes for 24 agents.
+- **Reporting:** saved as backtest batch `e99ae639` with all seven strategies. "ppo" is the
+  median-Sharpe seed; every seed's metrics, action counts and model path are in `params.seeds`.
+
+**Results** (validation 2021-03 to 2024-01, Sharpe; ±0.6 standard error each)
+
+| Symbol | Buy & hold | Vol target (trailing) | PPO (median seed) | PPO seeds mean ± sd |
+|---|---|---|---|---|
+| RELIANCE.NS | 0.59 | 0.73 | 0.68 | 0.64 ± 0.14 |
+| TCS.NS | 0.57 | 0.73 | 0.49 | 0.43 ± 0.09 |
+| INFY.NS | 0.40 | 0.59 | 0.31 | 0.34 ± 0.13 |
+| ^NSEI | 1.00 | 1.10 | 1.06 | 0.96 ± 0.18 |
+| AAPL | 0.69 | 0.93 | 0.80 | 0.73 ± 0.14 |
+| MSFT | 0.83 | 0.97 | 0.84 | 0.80 ± 0.09 |
+| NVDA | 1.22 | 1.53 | 0.96 | 1.03 ± 0.11 |
+| ^GSPC | 0.53 | 0.65 | 0.48 | 0.48 ± 0.05 |
+
+- **Against buy-and-hold:** median −0.02 Sharpe. Better on 4 of 8 symbols, and only 10 of the 24
+  individual seeds beat buy-and-hold. Effectively the same as holding.
+- **Against trailing-volatility targeting:** worse on all 8 symbols (median −0.15).
+- **Behaviour:** the agents mostly learned to stay invested (exposure 0.61–0.99, BUY the most common
+  action), with some extra trading that costs fees. That's the sensible policy when inputs carry no
+  next-day signal (Phases 4–7).
+- **Stability:** seed-to-seed spread is 0.05–0.18 Sharpe, smaller than the ±0.6 uncertainty but enough
+  that a single seed would be misleading. That's why three seeds are reported.
+- **Conclusion:** with these features, RL doesn't beat simple rules. A fair next experiment is adding
+  risk to the reward (`risk_penalty`) or giving the agent the trailing/forecast volatility explicitly,
+  tuned on validation only. Past results don't establish future returns.

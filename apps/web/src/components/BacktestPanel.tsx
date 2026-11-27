@@ -13,8 +13,9 @@ const LABEL: Record<string, string> = {
   vol_target_realized: "Vol target (trailing vol)",
   vol_target_model: "Vol target (model ranges)",
   model_direction: "Model direction",
+  ppo: "PPO agent (RL)",
 };
-const ORDER = ["buy_and_hold", "vol_target_realized", "vol_target_model", "sma_trend", "model_direction", "cash"];
+const ORDER = ["buy_and_hold", "vol_target_realized", "vol_target_model", "ppo", "sma_trend", "model_direction", "cash"];
 
 const pct = (v: number | null | undefined, d = 1) => (v == null ? "n/a" : `${(v * 100).toFixed(d)}%`);
 

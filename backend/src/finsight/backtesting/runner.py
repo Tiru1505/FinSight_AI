@@ -59,7 +59,10 @@ def load_predictions(session: Session, run: ForecastRun) -> tuple[pd.DataFrame, 
 
 
 def backtest_symbol(session: Session, symbol: str, forecast_model: str, params: StrategyParams,
-                    cfg: BacktestConfig, batch_id: str, strategies: list[str] | None = None) -> list[str]:
+                    cfg: BacktestConfig, batch_id: str, strategies: list[str] | None = None,
+                    extra: dict[str, tuple[pd.Series, dict]] | None = None) -> list[str]:
+    """Run built-in strategies plus `extra` (name -> (precomputed target weights, params)),
+    e.g. a trained RL policy, through the same engine and save them in one batch."""
     inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol))
     run = latest_forecast_run(session, inst.id, forecast_model)
     if run is None:
@@ -74,12 +77,18 @@ def backtest_symbol(session: Session, symbol: str, forecast_model: str, params: 
     costs = COSTS[inst.market]
     version = code_version()
     ids = []
-    for name in strategies or list(STRATEGIES):
+    jobs = [(n, None) for n in (strategies or list(STRATEGIES))] + list((extra or {}).items())
+    for name, precomputed in jobs:
         uses_forecast = name in NEEDS_FORECAST
         if uses_forecast and bands is None:
             log.warning("%s: skipping %s (no calibration rows)", symbol, name)
             continue
-        weights = STRATEGIES[name](bars, period, params=params, bands=bands)
+        if precomputed is not None:
+            weights, extra_params = precomputed
+            weights = weights.reindex(pd.Index(period, name="session_date"))
+        else:
+            extra_params = {}
+            weights = STRATEGIES[name](bars, period, params=params, bands=bands)
         res = run_backtest(period_bars, weights, costs, cfg)
         metrics = performance(res.points, res.costs_paid, res.trades, res.dividends_received, cfg.initial_capital)
         metrics["signals_missing"] = res.signals_missing
@@ -88,8 +97,8 @@ def backtest_symbol(session: Session, symbol: str, forecast_model: str, params: 
             id=run_id, batch_id=batch_id, instrument_id=inst.id, strategy=name,
             forecast_run_id=run.id if uses_forecast else None, period_start=period[0], period_end=period[-1],
             period_label="validation",
-            params=asdict(params) | ({"forecast_model": forecast_model, "intervals": "adaptive conformal 80%"}
-                                     if uses_forecast else {}),
+            params=(extra_params if precomputed is not None else asdict(params))
+            | ({"forecast_model": forecast_model, "intervals": "adaptive conformal 80%"} if uses_forecast else {}),
             costs=res.costs, config=res.config, metrics=metrics, notes=res.notes, code_version=version))
         session.flush()
         pts = res.points[POINT_COLS].copy()

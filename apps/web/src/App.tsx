@@ -7,7 +7,6 @@ import { ForecastPanel } from "./components/ForecastPanel";
 import { InstrumentPicker } from "./components/InstrumentPicker";
 import { PriceChart, type PriceView } from "./components/PriceChart";
 import { ProvenancePanel } from "./components/ProvenancePanel";
-import { ReplayPanel } from "./components/ReplayPanel";
 import { EmptyState, ErrorState, Loading } from "./components/States";
 import { formatNumber, formatPrice, formatSession, monthsBefore, pctChange } from "./format";
 
@@ -111,7 +110,6 @@ function Detail({ instrument }: { instrument: Instrument }) {
           </section>
           <ForecastPanel symbol={instrument.symbol} />
           <BacktestPanel symbol={instrument.symbol} />
-          <ReplayPanel symbol={instrument.symbol} lastSession={instrument.coverage.last_session} />
           <ProvenancePanel data={state.data} />
         </>
       ))}

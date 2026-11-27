@@ -1,6 +1,6 @@
 import type {
   BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail, ForecastRunList, InstrumentList, Market,
-  MarketData, ModelName, Ready, Replay, Segment,
+  MarketData, ModelName, Ready, Segment,
 } from "./types";
 
 /** An API failure with the backend's error code, or a network/parse failure. */
@@ -92,12 +92,4 @@ export const api = {
     }),
 
   backtestCsvUrl: (runId: string) => `/api/v1/backtests/${encodeURIComponent(runId)}/csv`,
-
-  replay: (symbol: string, month?: string, signal?: AbortSignal) =>
-    request<Replay | null>(`/api/v1/replays?symbol=${encodeURIComponent(symbol)}${month ? `&month=${month}` : ""}`, signal),
-
-  runReplay: (symbol: string, month: string, cutoff?: string) =>
-    request<Replay>("/api/v1/replays", undefined, [], {
-      method: "POST", body: { symbol, month, ...(cutoff ? { cutoff } : {}) },
-    }),
 };

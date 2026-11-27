@@ -17,8 +17,9 @@ Forecasts are research estimates with uncertainty, never promises.
 | 6 | Chronos-2 zero-shot | done |
 | 5b | Model improvements: 21y data, market context, pooled model, significance, conformal | **done** |
 | 7 | Backtesting (paper trading) | done |
-| 7b | Forecast replay (hindcast) | **done** |
-| 8–10 | PPO, RAG, deployment | not started |
+| 7b | Forecast replay (hindcast) | done |
+| 8 | PPO reinforcement-learning agent | **done** |
+| 9–10 | RAG + Gemini, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -213,7 +214,7 @@ from trailing realised volatility, volatility targeting from a model's adaptivel
 ## Forecast replay (Phase 7b)
 
 Stand on a past date, forecast a month's daily path using only data up to then, and
-compare with what happened. Use the dashboard's **Forecast replay** panel, or:
+compare with what happened. This is a testing tool (terminal and API only, not on the dashboard):
 
 ```bash
 .venv/Scripts/finsight-replay --symbols ^GSPC --month 2024-03
@@ -230,6 +231,29 @@ compare with what happened. Use the dashboard's **Forecast replay** panel, or:
 - **Test period:** replays that reach into the sealed test period (from 2024-01-12) are stored with
   `touches_test_period = true` and show a warning. Don't tune models on them.
 - **API:** `POST /api/v1/replays` `{"symbol", "month", "cutoff"?, "models"?}` and `GET /api/v1/replays?symbol=&month=`.
+
+## PPO agent (Phase 8)
+
+```bash
+.venv/Scripts/python -m pip install --no-deps -e "backend[rl]"
+```
+
+```bash
+.venv/Scripts/finsight-rl
+```
+
+This trains a PPO agent (Stable-Baselines3) per symbol with three seeds by default
+(`--seeds`, `--timesteps`) on the **training period only**, then evaluates each seed's
+deterministic policy once on the validation period. The test period stays sealed.
+
+- **Environment** (`finsight.rl.env.TradingEnv`, Gymnasium): HOLD / BUY (fully invested) /
+  SELL (all cash). It observes features-v2 at the close (scaled on training dates only) plus
+  the current weight. Orders fill at the next open using the backtester's own execution code,
+  so costs, slippage, dividends and the cash limit are identical. Reward is
+  100 × log equity change after costs.
+- **Results:** saved as a backtest batch next to the six non-RL strategies, so they appear in
+  the dashboard's Backtest panel as "PPO agent (RL)" (the median-Sharpe seed, with every seed's
+  metrics recorded). Policies are saved under `models/rl/` (git-ignored).
 
 ## Tests
 
