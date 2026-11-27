@@ -124,6 +124,7 @@ export interface ForecastRunSummary {
 
 export interface ForecastRunList {
   items: ForecastRunSummary[];
+  comparable: boolean;
   label: string;
 }
 
@@ -147,7 +148,7 @@ export interface ForecastRunDetail extends ForecastRunSummary {
   snapshot_ids: number[];
 }
 
-export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm";
+export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm" | "chronos2";
 
 export interface ForecastJob {
   id: string;

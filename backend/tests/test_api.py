@@ -224,3 +224,21 @@ def test_forecast_errors(forecast_client):
     _assert_error(client.get("/api/v1/forecasts", params={"symbol": "DOGE"}), 404, "unknown_symbol")
     _assert_error(client.get("/api/v1/forecasts/not-a-uuid"), 422, "validation_error")
     assert client.get("/api/v1/forecasts", params={"symbol": "MSFT"}).json()["items"] == []
+
+
+@pytest.mark.db
+def test_latest_run_per_model_across_batches(forecast_client, session_factory):  # noqa: F811
+    from finsight.forecasting.baselines import BASELINES
+    from finsight.forecasting.evaluate import evaluate_models
+    from finsight.forecasting.store import load_bars, save_result
+    client, first_ids = forecast_client
+    with session_factory.begin() as s:
+        inst, bars = load_bars(s, "AAPL")
+        newer = save_result(s, inst, bars, evaluate_models(bars, {"persistence": BASELINES["persistence"]}))
+    body = client.get("/api/v1/forecasts", params={"symbol": "AAPL"}).json()
+    by_model = {r["model_name"]: r["id"] for r in body["items"]}
+    assert by_model["persistence"] == newer[0]  # newest persistence run
+    assert by_model["historical_mean"] in first_ids  # older batch still shown for the other model
+    assert body["comparable"] is True
+    all_runs = client.get("/api/v1/forecasts", params={"symbol": "AAPL", "latest_per_model": False}).json()
+    assert len(all_runs["items"]) == 3

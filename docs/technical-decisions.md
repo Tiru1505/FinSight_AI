@@ -264,3 +264,51 @@ wording. It's corrected in the manifest (v2), the processed sidecar, the API
 - **Runtime:** a full run over 8 symbols × 4 models × (5 walk-forward folds + 1 validation fit)
   took 90 seconds on CPU. XGBoost took 2.5–7.5 s and the LSTM 4–7.5 s per symbol.
 - **Reproducibility:** re-running INFY.NS from the dashboard (worker job) produced identical metrics.
+
+## D20: Chronos-2 zero-shot (Phase 6)
+
+- **Package:** `chronos-forecasting` 2.3.2 (PyPI, 2026-09-08). Declared constraints: Python >=3.10,
+  torch >=2.2,<3, transformers >=4.41,<6, accelerate >=1.1,<2, numpy >=1.21,<3, einops >=0.7,<1,
+  pandas >=2,<4. Its install pulled very new transitive releases, so I pinned versions at least
+  two weeks old: transformers 5.22.2, accelerate 1.15.0, huggingface_hub 2.4.0 (`pip check` clean).
+- **API** (checked in the installed source, not older examples):
+  `Chronos2Pipeline.from_pretrained(id, revision=, cache_dir=, device_map=, dtype=)` and
+  `predict_quantiles(list_of_1d_contexts, prediction_length, quantile_levels)` returning
+  quantiles shaped (n_variates, prediction_length, n_q) plus the mean.
+- **Weights:** `amazon/chronos-2` at HF commit `29ec3766d36d6f73f0696f85560a422f50e8498c`, one
+  478 MB `model.safetensors`, Apache-2.0. Cached in `models/hf-cache/` (git-ignored). Downloaded
+  2026-11-27 with your explicit approval.
+- **Setup:** zero-shot and univariate. The context is the symbol's own daily log returns up to and
+  including the cutoff (at most 1,024 sessions, at least 64), indexed by session order, so there's no
+  invented regular calendar and no forward-fill. Horizon 1 only. Point forecast = model mean; q10/q50/q90
+  are the model's quantiles (sorted). float32, CPU here, CUDA when available.
+- **Opt-in:** the default `finsight-forecast` doesn't run it, so it can't trigger a surprise download.
+  Tests use a fake pipeline matching the documented shapes, plus an opt-in live smoke test
+  (`FINSIGHT_LIVE_CHRONOS=1`), which passed.
+- **Not done (deliberately):** covariates or multivariate input (for example index returns as a
+  covariate for stocks) and cross-learning. Each is a separate experiment that has to beat the
+  univariate run on the same rows. Fine-tuning is out of scope.
+
+### Results (2026-11-27, validation, same split dates as the other models)
+
+| Symbol | Mean baseline MAE (bp) | XGBoost | LSTM | Chronos-2 | 80% coverage: mean / XGB / LSTM / Chronos-2 |
+|---|---|---|---|---|---|
+| RELIANCE.NS | 83.8 | +0.1% | +1.1% | +0.3% | 86 / 86 / 84 / 82 |
+| TCS.NS | 94.9 | +0.0% | +2.1% | +0.0% | 80 / 81 / 74 / 79 |
+| INFY.NS | 107.6 | +0.0% | +0.3% | +0.4% | 84 / 82 / 83 / 80 |
+| ^NSEI | 46.5 | -0.3% | +1.8% | +0.5% | 92 / 86 / 87 / 82 |
+| AAPL | 98.7 | +0.5% | +2.4% | +0.3% | 86 / 84 / 78 / 80 |
+| MSFT | 100.7 | +2.9% | +0.3% | +0.8% | 88 / 87 / 85 / 75 |
+| NVDA | 162.7 | +3.0% | +1.8% | +0.5% | 94 / 87 / 85 / 79 |
+| ^GSPC | 53.0 | +0.2% | +2.9% | +0.1% | 93 / 87 / 86 / 84 |
+
+- **Point accuracy:** Chronos-2 doesn't beat the baselines either (+0.0% to +0.8% MAE), but it is
+  the most consistent non-baseline model: it never falls more than 0.8% behind, while XGBoost and the
+  LSTM reach +3%.
+- **Intervals:** these are its strength. Its 80% coverage is 75–84%, closest to the 80% target on
+  6 of 8 symbols, and on ^GSPC and NVDA the upper-quantile pinball loss drops by about 15–18% versus
+  the mean baseline (11.0 vs 13.4 and 36.6 vs 43.1). Zero-shot, it captures volatility levels, not direction.
+- **Direction accuracy** equals the share of up days on 7 of 8 symbols, because it mostly predicts a
+  small positive drift. TCS is 52.3% against a 43.2% up share, but that's one result out of 8 symbols ×
+  several models on about 176 days, so it isn't evidence of skill without a significance test.
+- **Cost:** about 49 s per symbol (about 1,000 rolling forecasts, 68 ms each on CPU); 6.5 minutes for all 8.

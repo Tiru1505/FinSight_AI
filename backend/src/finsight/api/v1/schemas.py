@@ -108,6 +108,7 @@ class ForecastRunSummary(BaseModel):
 
 class ForecastRunList(BaseModel):
     items: list[ForecastRunSummary]
+    comparable: bool = Field(True, description="False if runs differ in target, data window or split boundaries")
     label: str = "Research estimates. Forecast error metrics are not profitability."
 
 
@@ -136,7 +137,7 @@ class ForecastRunDetail(ForecastRunSummary):
     predictions: list[PredictionOut]
 
 
-ModelName = Literal["persistence", "historical_mean", "xgboost", "lstm"]
+ModelName = Literal["persistence", "historical_mean", "xgboost", "lstm", "chronos2"]
 
 
 class ForecastJobRequest(BaseModel):
@@ -144,7 +145,8 @@ class ForecastJobRequest(BaseModel):
     a small horizon. The sealed test set cannot be opened from the API."""
 
     symbols: list[str] = Field(min_length=1, max_length=8)
-    models: list[ModelName] | None = Field(default=None, description="Default: all four")
+    models: list[ModelName] | None = Field(
+        default=None, description="Default: persistence, historical_mean, xgboost, lstm (chronos2 only when listed)")
     horizon: int = Field(default=1, ge=1, le=5)
 
 

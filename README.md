@@ -13,8 +13,9 @@ Forecasts are research estimates with uncertainty, never promises.
 | 2 | PostgreSQL storage, Docker Compose | done |
 | 3 | FastAPI + React dashboard shell | done |
 | 4 | Features, time splits, baselines, leakage tests | done |
-| 5 | XGBoost and LSTM, artifacts, job queue | **done** |
-| 6–10 | Chronos-2, backtest, PPO, RAG, deployment | not started |
+| 5 | XGBoost and LSTM, artifacts, job queue | done |
+| 6 | Chronos-2 zero-shot | **done** |
+| 7–10 | Backtest, PPO, RAG, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -140,6 +141,27 @@ To run models from the dashboard, start the worker in a third terminal:
 | `GET /api/v1/forecast-jobs/{id}` | Job status, progress, the resulting batch and per-symbol outcome |
 
 At most 5 jobs can be queued or running at once. Jobs can't open the sealed test set.
+
+## Chronos-2 (Phase 6)
+
+Amazon's pretrained Chronos-2, zero-shot (no training on our data), forecasting the
+next session's log return from each symbol's own return history:
+
+```bash
+.venv/Scripts/finsight-forecast --models chronos2
+```
+
+It's **opt-in**: the default `finsight-forecast` doesn't run it. The first run downloads the
+pinned `amazon/chronos-2` weights (478 MB, Apache-2.0) to `models/hf-cache/` (git-ignored;
+delete the folder to free the space). It runs on CPU here and on CUDA when available.
+Tests use a fake pipeline, so CI needs no download. To run the real-model smoke test:
+
+```bash
+cd backend && FINSIGHT_LIVE_CHRONOS=1 ../.venv/Scripts/python -m pytest tests/test_chronos2.py -k live
+```
+
+The dashboard lists the newest run of each model and warns if runs aren't comparable
+(different data window or split dates).
 
 ## Tests
 

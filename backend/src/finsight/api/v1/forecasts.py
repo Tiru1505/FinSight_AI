@@ -33,18 +33,25 @@ def _summary(run: ForecastRun, symbol: str) -> dict:
 def list_runs(
     session: SessionDep,
     symbol: Annotated[str, Query(min_length=1, max_length=32, pattern=r"^[\^A-Za-z0-9.\-]+$")],
-    latest_batch: bool = Query(True, description="Only runs from the most recent batch"),
+    latest_per_model: bool = Query(True, description="Only the newest run of each model"),
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ForecastRunList:
     inst = queries.get_instrument(session, symbol)
     if inst is None:
         raise ApiError(404, "unknown_symbol", f"Symbol {symbol!r} is not configured.")
-    stmt = (select(ForecastRun).where(ForecastRun.instrument_id == inst.id)
-            .order_by(ForecastRun.created_at.desc(), ForecastRun.model_name))
+    base = select(ForecastRun).where(ForecastRun.instrument_id == inst.id)
+    if latest_per_model:
+        stmt = (base.distinct(ForecastRun.model_name)
+                .order_by(ForecastRun.model_name, ForecastRun.created_at.desc()))
+    else:
+        stmt = base.order_by(ForecastRun.created_at.desc(), ForecastRun.model_name)
     runs = list(session.scalars(stmt.limit(limit)))
-    if latest_batch and runs:
-        runs = [r for r in runs if r.batch_id == runs[0].batch_id]
-    return ForecastRunList(items=[ForecastRunSummary(**_summary(r, inst.symbol)) for r in runs])
+    runs.sort(key=lambda r: r.created_at, reverse=True)
+    # Runs are comparable only when they share target, splits and data window.
+    keys = {(r.target, r.data_first_session, r.data_last_session, tuple(sorted(r.boundaries.items())))
+            for r in runs}
+    return ForecastRunList(items=[ForecastRunSummary(**_summary(r, inst.symbol)) for r in runs],
+                           comparable=len(keys) <= 1)
 
 
 @router.get("/forecasts/{run_id}", response_model=ForecastRunDetail, summary="One run with predictions")

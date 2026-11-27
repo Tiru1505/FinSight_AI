@@ -11,8 +11,9 @@ const MODEL_LABEL: Record<string, string> = {
   historical_mean: "Historical mean (drift)",
   xgboost: "XGBoost",
   lstm: "LSTM",
+  chronos2: "Chronos-2 (zero-shot)",
 };
-const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "lstm"];
+const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "lstm", "chronos2"];
 
 /** Queues a job for this symbol and follows it. Training happens in finsight-worker. */
 function RunModelsButton({ symbol, onDone }: { symbol: string; onDone: () => void }) {
@@ -149,6 +150,12 @@ export function ForecastPanel({ symbol }: { symbol: string }) {
       )}
       {runs.length > 0 && (
         <>
+          {runsState.status === "success" && !runsState.data.comparable && (
+            <p className="small bad-text" role="note">
+              These runs used different data windows or split dates, so their metrics are not directly comparable.
+              Re-run all models together.
+            </p>
+          )}
           <MetricsTable runs={runs} selected={selected} onSelect={onSelect} />
           {detail.status === "loading" && <Loading label="Loading predictions…" />}
           {detail.status === "error" && <ErrorState error={detail.error} />}
