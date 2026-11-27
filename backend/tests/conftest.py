@@ -14,6 +14,14 @@ import pytest
 from finsight.data.provider import FetchResult
 
 
+@pytest.fixture(autouse=True)
+def _no_external_ai(monkeypatch):
+    """Tests must never call Gemini (cost, network, flakiness), even if .env holds a real key."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("FINSIGHT_LLM_PROVIDER", "mock")
+    monkeypatch.setenv("FINSIGHT_EMBEDDINGS", "hashing")
+
+
 def make_yf_frame(start: str = "2024-01-02", periods: int = 30, tz: str = "America/New_York",
                   seed: int = 0, adj: bool = True) -> pd.DataFrame:
     rng = np.random.default_rng(seed)

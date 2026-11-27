@@ -1,6 +1,6 @@
 import type {
-  BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail, ForecastRunList, InstrumentList, Market,
-  MarketData, ModelName, Ready, Segment,
+  AssistantResult, AssistantStatus, BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail,
+  ForecastRunList, InstrumentList, Market, MarketData, ModelName, Ready, ResearchDocument, Segment,
 } from "./types";
 
 /** An API failure with the backend's error code, or a network/parse failure. */
@@ -22,14 +22,15 @@ function isErrorBody(x: unknown): x is ErrorBody {
 }
 
 async function request<T>(path: string, signal?: AbortSignal, okStatuses: number[] = [],
-  init: { method?: "GET" | "POST"; body?: unknown } = {}): Promise<T> {
+  init: { method?: "GET" | "POST" | "DELETE"; body?: unknown } = {}): Promise<T> {
   let res: Response;
+  const isForm = init.body instanceof FormData;  // multipart: let the browser set the boundary
   try {
     res = await fetch(path, {
       signal,
       method: init.method ?? "GET",
-      headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
-      body: init.body ? JSON.stringify(init.body) : undefined,
+      headers: { Accept: "application/json", ...(init.body && !isForm ? { "Content-Type": "application/json" } : {}) },
+      body: init.body ? (isForm ? (init.body as FormData) : JSON.stringify(init.body)) : undefined,
     });
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
@@ -92,4 +93,18 @@ export const api = {
     }),
 
   backtestCsvUrl: (runId: string) => `/api/v1/backtests/${encodeURIComponent(runId)}/csv`,
+
+  assistantStatus: (signal?: AbortSignal) => request<AssistantStatus>("/api/v1/assistant/status", signal),
+
+  ask: (question: string, symbols: string[]) =>
+    request<AssistantResult>("/api/v1/assistant/query", undefined, [], { method: "POST", body: { question, symbols } }),
+
+  documents: (symbol?: string, signal?: AbortSignal) =>
+    request<{ items: ResearchDocument[] }>(`/api/v1/documents${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`, signal),
+
+  uploadDocument: (form: FormData) =>
+    request<ResearchDocument>("/api/v1/documents", undefined, [], { method: "POST", body: form }),
+
+  deleteDocument: (sourceId: string) =>
+    request<{ deleted: string }>(`/api/v1/documents/${encodeURIComponent(sourceId)}`, undefined, [], { method: "DELETE" }),
 };

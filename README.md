@@ -18,8 +18,9 @@ Forecasts are research estimates with uncertainty, never promises.
 | 5b | Model improvements: 21y data, market context, pooled model, significance, conformal | **done** |
 | 7 | Backtesting (paper trading) | done |
 | 7b | Forecast replay (hindcast) | done |
-| 8 | PPO reinforcement-learning agent | **done** |
-| 9–10 | RAG + Gemini, deployment | not started |
+| 8 | PPO reinforcement-learning agent | done |
+| 9 | Research assistant (Gemini + ChromaDB RAG) | **done** |
+| 10 | Polish, auth, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -254,6 +255,40 @@ deterministic policy once on the validation period. The test period stays sealed
 - **Results:** saved as a backtest batch next to the six non-RL strategies, so they appear in
   the dashboard's Backtest panel as "PPO agent (RL)" (the median-Sharpe seed, with every seed's
   metrics recorded). Policies are saved under `models/rl/` (git-ignored).
+
+## Research assistant (Phase 9)
+
+`docker compose up -d --wait` now also starts **ChromaDB** on `127.0.0.1:8001`.
+
+1. **Optional:** put your own Gemini key in `.env` (`GEMINI_API_KEY=...`, from
+   https://aistudio.google.com/apikey). Without it, the assistant runs in **offline mode**
+   (keyword-hashing search and an extractive mock answerer), so everything still works and
+   is testable.
+2. **Add documents you're allowed to use** (filings, results releases, permitted news) from the
+   dashboard's **Research assistant → Documents** form, or from the terminal:
+
+```bash
+.venv/Scripts/finsight-docs add report.pdf --source-id infy-q2-fy27 --title "Infosys Q2 FY27 results" --publisher Infosys --published 2026-10-16 --symbols INFY.NS --license "Company press release, public; personal research use"
+```
+
+3. **Ask** on the dashboard, or with `finsight-docs ask "..."`.
+
+How answers stay grounded:
+- **Citations:** every claim is labelled *Document* (cites a passage [S1]), *App data* (cites
+  FinSight's stored prices, forecasts or backtests [D1], via fixed read-only lookups) or
+  *General*. Invented citations are removed and the claim is marked *Unsupported*.
+- **Prompt injection:** retrieved text is treated as untrusted data. Instruction-like text is
+  flagged on upload and in answers.
+- **Honest gaps:** missing evidence, old or undated documents and stale prices are stated
+  explicitly. No investment advice.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/assistant/status` | Active provider and model, whether a key is set (never the key), vector store health |
+| `POST /api/v1/assistant/query` | `{"question", "symbols"?}` returns a cited answer, sources, app data and warnings |
+| `GET / POST /api/v1/documents`, `DELETE /api/v1/documents/{source_id}` | List, upload (multipart, with a rights note) and delete (database + vectors) |
+
+Tests never call Gemini: they use a fake client and offline providers.
 
 ## Tests
 

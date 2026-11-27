@@ -234,6 +234,62 @@ class ReplayPoint(Base):
     actual: Mapped[float | None] = mapped_column(Double)
 
 
+class Document(Base):
+    """A user-provided research document (filing, report, permitted news). Vectors live in
+    ChromaDB; this table is the authoritative record of source, rights and processing."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    source_id: Mapped[str] = mapped_column(String(128), unique=True)  # stable key for re-ingest/delete
+    title: Mapped[str] = mapped_column(String(512))
+    publisher: Mapped[str | None] = mapped_column(String(256))
+    url: Mapped[str | None] = mapped_column(String(1024))
+    published_date: Mapped[date | None] = mapped_column(Date)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sha256: Mapped[str] = mapped_column(String(64))
+    license_note: Mapped[str] = mapped_column(String(1024))
+    symbols: Mapped[list] = mapped_column(JSONB)
+    mime_type: Mapped[str] = mapped_column(String(64))
+    pages: Mapped[int | None] = mapped_column(Integer)
+    chunk_count: Mapped[int] = mapped_column(Integer)
+    embedding_model: Mapped[str] = mapped_column(String(128))
+    chunking: Mapped[dict] = mapped_column(JSONB)
+    flags: Mapped[list] = mapped_column(JSONB)  # e.g. suspected prompt-injection text
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+    __table_args__ = (UniqueConstraint("document_id", "ordinal", name="uq_document_chunks_document_ordinal"),)
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)  # "<document id>:<ordinal>"
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    page: Mapped[int | None] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String)
+    char_start: Mapped[int] = mapped_column(Integer)
+    char_end: Mapped[int] = mapped_column(Integer)
+    suspicious: Mapped[bool] = mapped_column()
+
+
+class AssistantQuery(Base):
+    """Audit log of assistant questions: what was retrieved, which tools ran, what was cited."""
+
+    __tablename__ = "assistant_queries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    question: Mapped[str] = mapped_column(String(2000))
+    symbols: Mapped[list] = mapped_column(JSONB)
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128))
+    retrieved_chunk_ids: Mapped[list] = mapped_column(JSONB)
+    tools_used: Mapped[list] = mapped_column(JSONB)
+    answer: Mapped[dict] = mapped_column(JSONB)
+    latency_ms: Mapped[float] = mapped_column(Double)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ForecastPrediction(Base):
     __tablename__ = "forecast_predictions"
 

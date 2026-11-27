@@ -21,6 +21,10 @@ dependencies = [
     "uvicorn[standard]==0.54.0",
     "xgboost==3.4.1",
     "torch==2.15.0",
+    "google-genai==3.3.0",
+    "chromadb-client==1.5.9",
+    "pypdf==7.0.1",
+    "python-multipart==0.0.33",
 ]
 
 [project.optional-dependencies]
@@ -42,6 +46,7 @@ finsight-worker = "finsight.forecasting.worker:main"
 finsight-backtest = "finsight.backtesting.runner:main"
 finsight-replay = "finsight.forecasting.replay_store:main"
 finsight-rl = "finsight.rl.train:main"
+finsight-docs = "finsight.rag.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -236,3 +236,64 @@ export interface BacktestPoint {
 export interface BacktestDetail extends BacktestSummary {
   points: BacktestPoint[];
 }
+
+export interface AssistantStatus {
+  provider: string | null;
+  model: string | null;
+  embedding_model: string | null;
+  gemini_key_configured: boolean;
+  vector_store: string;
+  documents: number;
+  vectors: number | null;
+}
+
+export interface AssistantClaim {
+  text: string;
+  kind: "document" | "app_data" | "general" | "unsupported";
+  citations: string[];
+}
+
+export interface AssistantSource {
+  label: string;
+  chunk_id: string;
+  score: number;
+  title: string;
+  publisher: string | null;
+  url: string | null;
+  published_date: ISODate | null;
+  page: number | null;
+  snippet: string;
+  suspicious: boolean;
+  source_id: string;
+  license_note: string;
+  cited: boolean;
+}
+
+export interface AssistantResult {
+  id: string;
+  question: string;
+  symbols: string[];
+  answer: { summary: string; claims: AssistantClaim[]; evidence_gaps: string[]; caveats: string[] };
+  warnings: string[];
+  sources: AssistantSource[];
+  app_data: { label: string; tool: string; symbol: string; summary: string; as_of: string; cited: boolean }[];
+  provider: string;
+  model: string;
+  embedding_model: string;
+  latency_ms: number;
+  disclaimer: string;
+}
+
+export interface ResearchDocument {
+  source_id: string;
+  title: string;
+  publisher: string | null;
+  url: string | null;
+  published_date: ISODate | null;
+  retrieved_at: ISODateTime;
+  license_note: string;
+  symbols: string[];
+  chunk_count: number;
+  embedding_model: string;
+  flags: string[];
+}

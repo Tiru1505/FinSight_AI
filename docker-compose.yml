@@ -1,5 +1,5 @@
-# Local development infrastructure. Phase 2: PostgreSQL only.
-# ChromaDB is added in Phase 9 when retrieval exists.
+# Local development infrastructure: PostgreSQL (data, runs, metadata) and ChromaDB
+# (document chunk embeddings for the research assistant). Both bind to 127.0.0.1 only.
 name: finsight
 
 services:
@@ -21,5 +21,21 @@ services:
       retries: 20
     restart: unless-stopped
 
+  chroma:
+    image: chromadb/chroma:1.5.9  # matches chromadb-client 1.5.9
+    environment:
+      ANONYMIZED_TELEMETRY: "FALSE"
+    ports:
+      - "127.0.0.1:${CHROMA_PORT:-8001}:8000"  # reachable from this machine only
+    volumes:
+      - chromadata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf \"GET /api/v2/heartbeat HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q 200 <&3' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  chromadata:

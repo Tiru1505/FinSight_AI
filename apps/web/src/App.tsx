@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "./api/client";
 import type { Instrument, Market, MarketData } from "./api/types";
 import { useApi } from "./api/useApi";
+import { AssistantPanel } from "./components/AssistantPanel";
 import { BacktestPanel } from "./components/BacktestPanel";
 import { ForecastPanel } from "./components/ForecastPanel";
 import { InstrumentPicker } from "./components/InstrumentPicker";
@@ -110,6 +111,7 @@ function Detail({ instrument }: { instrument: Instrument }) {
           </section>
           <ForecastPanel symbol={instrument.symbol} />
           <BacktestPanel symbol={instrument.symbol} />
+          <AssistantPanel symbol={instrument.symbol} />
           <ProvenancePanel data={state.data} />
         </>
       ))}

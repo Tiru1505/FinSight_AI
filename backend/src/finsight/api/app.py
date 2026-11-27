@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 
+from finsight.api.v1.assistant import router as assistant_router
 from finsight.api.v1.backtests import router as backtests_router
 from finsight.api.v1.forecasts import router as forecasts_router
 from finsight.api.v1.replays import router as replays_router
@@ -79,7 +80,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     origins = os.environ.get("FINSIGHT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
-                       allow_methods=["GET", "POST"], allow_headers=["X-API-Key", "Content-Type"])
+                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-API-Key", "Content-Type"])
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
@@ -119,6 +120,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     app.include_router(forecasts_router)
     app.include_router(backtests_router)
     app.include_router(replays_router)
+    app.include_router(assistant_router)
     return app
 
 
