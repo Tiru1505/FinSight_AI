@@ -151,3 +151,50 @@ wording. It's corrected in the manifest (v2), the processed sidecar, the API
   OHLC as split-adjusted share prices, which is consistent across history.
 - Validation now warns if a future snapshot shows a close drop of about the split
   ratio on a split date, meaning Yahoo stopped adjusting.
+
+## D14: Features, target and splits (Phase 4)
+
+- **Features (`features-v1`)**: log returns over 1, 5 and 20 sessions; 20-session volatility;
+  gaps to the 20- and 50-session SMA; Wilder RSI(14); MACD(12,26,9) histogram divided
+  by price; daily range divided by close; 20-session log-volume z-score (equities only,
+  because index volume is unreliable). All are trailing windows using rows up to t. Warm-up
+  NaNs are kept and then dropped explicitly, with the count recorded on the run.
+- Return features use `adj_close`; the range uses split-adjusted OHLC divided by close, which
+  is scale-free. Split boundaries need no special handling because both series are continuous
+  across splits (see D13).
+- **Target**: `fwd_logret_h` = log(adj_close[t+h] / adj_close[t]), counted in sessions. The default
+  is h = 1. `target_date` records the session whose close realises the label.
+- **Splits**: per instrument, on its own session calendar. 70/15/15 chronological. Training rows
+  whose label is realised on or after the validation start are purged (and likewise between
+  validation and test); there's an optional embargo. Walk-forward evaluation uses 5 expanding
+  folds over train+validation only.
+- **Sealed test set**: test is scored only with `--evaluate-test`, refitting on train+validation;
+  each run records `test_evaluated`.
+
+## D15: Baselines and metrics (Phase 4)
+
+- Persistence (log return 0) and historical mean (mean of training log returns). Quantiles
+  (q10/q50/q90) are the point forecast plus empirical training-residual quantiles.
+- Metrics on the log-return scale: MAE and RMSE (also in bp); directional accuracy only over
+  non-zero forecasts (undefined for persistence, shown as n/a, not 0); the share of up days as
+  the base rate; pinball loss per quantile; 80% interval coverage.
+- First real run (2026-11-27, validation): the two baselines are nearly identical on every symbol
+  (MAE 46–164 bp), because mean daily returns are tiny compared with daily noise. 80% coverage
+  ranges from 80% to 94%, so intervals fitted on the longer, more volatile training period run
+  wide on validation. Direction accuracy for the mean model is 43–57%, close to the base rate.
+  These are the numbers the Phase 5 models have to beat on the same rows.
+
+## D16: Forecast storage and API (Phase 4)
+
+- Migration 0002 adds `forecast_runs` (one model × one instrument). It records the model and
+  version, target and horizon, feature and split config, split boundaries, the snapshot ids
+  behind the bars, row, warm-up and purge counts, fitted params, metrics as JSONB, runtime,
+  hardware and the git commit (with `-dirty`). It also adds `forecast_predictions` (PK run,
+  segment, cutoff date; a CHECK enforces target_date > session_date). Runs created together
+  share a `batch_id`.
+- Read-only routes for now (`GET /api/v1/forecasts`, `GET /api/v1/forecasts/{run_id}`). Runs are
+  created by the CLI, because training must not happen inside request handlers.
+- A dashboard chart created while hidden (zero width) kept the minimum bar spacing and squeezed
+  the data to the right edge. Both charts now re-fit when their container first gets a real width.
+- Correction: the Phase 2 summary said 10,963 bars were imported. The real total is
+  **9,963** (4 × 1,255 + 3 × 1,236 + 1,235); the per-symbol counts were always correct.

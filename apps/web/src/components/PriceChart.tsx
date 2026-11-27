@@ -12,6 +12,7 @@ import {
   type Time,
 } from "lightweight-charts";
 import type { Bar } from "../api/types";
+import { refitWhenShown } from "./chartUtils";
 
 export type PriceView = "raw" | "adjusted";
 
@@ -63,7 +64,9 @@ export function PriceChart({ bars, view, showVolume, label }: Props) {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => chart.applyOptions(themeOptions());
     media.addEventListener("change", onScheme);
+    const stopRefit = refitWhenShown(chart, el);
     return () => {
+      stopRefit();
       media.removeEventListener("change", onScheme);
       chart.remove();
       chartRef.current = null;

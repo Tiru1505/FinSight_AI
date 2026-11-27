@@ -11,8 +11,9 @@ Forecasts are research estimates with uncertainty, never promises.
 | 0 | Inspect and plan | done |
 | 1 | Reproducible data acquisition (yfinance) | done |
 | 2 | PostgreSQL storage, Docker Compose | done |
-| 3 | FastAPI + React dashboard shell | **done** |
-| 4–10 | features, models, backtest, PPO, RAG, deployment | not started |
+| 3 | FastAPI + React dashboard shell | done |
+| 4 | Features, time splits, baselines, leakage tests | **done** |
+| 5–10 | XGBoost/LSTM, Chronos-2, backtest, PPO, RAG, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -93,6 +94,28 @@ local placeholder; real auth comes in Phase 10). Logs are JSON lines with a requ
 
 The dashboard shows only real stored bars. A symbol with no data, an unreachable API
 or a database that's down each get an explicit message, never placeholder numbers.
+
+## Forecast baselines (Phase 4)
+
+After migrating (`alembic upgrade head` from `backend/`) with Postgres running:
+
+```bash
+.venv/Scripts/finsight-forecast
+```
+
+For every symbol this builds causal features, makes the next-session log-return
+target, splits chronologically (70/15/15 with purging), and evaluates the
+persistence and historical-mean baselines. Each run and every prediction is saved;
+the dashboard's **Forecast evaluation** panel and these routes show them:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/forecasts?symbol=` | Runs from the latest batch with validation, walk-forward and (if opened) test metrics |
+| `GET /api/v1/forecasts/{run_id}?segment=` | One run with its config, data snapshots and predictions |
+
+The **test segment stays sealed** unless you pass `--evaluate-test`. Do that once,
+after model choices are frozen. Forecast runs are created from the CLI for now;
+`POST /api/v1/forecasts` arrives with the slower models, together with a background job runner.
 
 ## Tests
 

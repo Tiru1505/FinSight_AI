@@ -84,3 +84,53 @@ class Health(BaseModel):
 class Ready(BaseModel):
     status: Literal["ready", "not_ready"]
     checks: dict[str, str]
+
+
+class ForecastRunSummary(BaseModel):
+    id: str
+    batch_id: str
+    symbol: str
+    model_name: str
+    model_version: str
+    target: str
+    horizon: int
+    created_at: datetime
+    data_first_session: date
+    data_last_session: date
+    boundaries: dict[str, str]
+    test_evaluated: bool
+    validation: dict = Field(description="Validation-segment metrics")
+    walk_forward_mean: dict
+    test: dict | None = Field(description="Only present after an explicit --evaluate-test run")
+    runtime_ms: float
+    code_version: str
+
+
+class ForecastRunList(BaseModel):
+    items: list[ForecastRunSummary]
+    label: str = "Research estimates. Forecast error metrics are not profitability."
+
+
+class PredictionOut(BaseModel):
+    segment: Literal["walk_forward", "validation", "test"]
+    fold: int | None
+    session_date: date
+    target_date: date
+    y_true: float
+    y_pred: float
+    q10: float | None
+    q50: float | None
+    q90: float | None
+
+
+class ForecastRunDetail(ForecastRunSummary):
+    feature_config: dict
+    split_config: dict
+    params: dict
+    metrics: dict
+    snapshot_ids: list[int]
+    rows: int
+    warmup_dropped: int
+    purged: int
+    hardware: dict
+    predictions: list[PredictionOut]

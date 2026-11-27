@@ -1,4 +1,5 @@
 import warnings
+from datetime import date
 
 import pytest
 from sqlalchemy import create_engine
@@ -154,3 +155,72 @@ def test_unknown_symbol_and_bad_range(client):
 def test_configured_symbol_without_data_returns_empty_list(client):
     body = client.get("/api/v1/market-data/MSFT").json()
     assert body["bars"] == [] and body["snapshots"] == []
+
+
+# ---- forecasts (Phase 4) -------------------------------------------------------------
+
+@pytest.fixture
+def forecast_client(db_url, session_factory):  # noqa: F811
+    from test_forecasting import synthetic_bars
+    from finsight.data.symbols import STARTER_UNIVERSE
+    from finsight.db.importer import ensure_instruments
+    from finsight.db.models import DailyBar, DataSnapshot
+    from finsight.forecasting.baselines import BASELINES
+    from finsight.forecasting.evaluate import evaluate_models
+    from finsight.forecasting.store import load_bars, save_result
+    from sqlalchemy import insert as sa_insert
+    from datetime import datetime, timezone
+
+    bars = synthetic_bars()
+    with session_factory.begin() as s:
+        ids = ensure_instruments(s)
+        snap = DataSnapshot(instrument_id=ids["AAPL"], provider="synthetic_test", raw_path="n/a",
+                            raw_sha256="0" * 64, processed_path="n/a", processed_content_hash="0" * 64,
+                            transform_version="t", requested_start=date(2020, 1, 1),
+                            requested_end_exclusive=date(2023, 1, 1), first_session=None,
+                            last_session=None, row_count=len(bars),
+                            downloaded_at=datetime(2023, 1, 1, tzinfo=timezone.utc), manifest={})
+        s.add(snap)
+        s.flush()
+        s.execute(sa_insert(DailyBar), [
+            {"instrument_id": ids["AAPL"], "snapshot_id": snap.id, "session_date": r.session_date,
+             "open": r.open, "high": r.high, "low": r.low, "close": r.close, "adj_close": r.adj_close,
+             "volume": int(r.volume)} for r in bars.itertuples()])
+        inst, stored = load_bars(s, "AAPL")
+        result = evaluate_models(stored, BASELINES)
+        run_ids = save_result(s, inst, stored, result)
+    with TestClient(create_app(create_engine(db_url))) as c:
+        yield c, run_ids
+
+
+@pytest.mark.db
+def test_forecast_runs_listed_with_metrics(forecast_client):
+    client, run_ids = forecast_client
+    body = client.get("/api/v1/forecasts", params={"symbol": "AAPL"}).json()
+    assert {r["id"] for r in body["items"]} == set(run_ids)
+    assert {r["model_name"] for r in body["items"]} == {"persistence", "historical_mean"}
+    for r in body["items"]:
+        assert r["test_evaluated"] is False and r["test"] is None
+        assert r["validation"]["n"] > 0 and "coverage_80" in r["validation"]
+    assert "not profitability" in body["label"]
+
+
+@pytest.mark.db
+def test_forecast_run_detail_and_segment_filter(forecast_client):
+    client, run_ids = forecast_client
+    full = client.get(f"/api/v1/forecasts/{run_ids[0]}").json()
+    segs = {p["segment"] for p in full["predictions"]}
+    assert segs == {"walk_forward", "validation"}  # test sealed
+    val = client.get(f"/api/v1/forecasts/{run_ids[0]}", params={"segment": "validation"}).json()
+    assert {p["segment"] for p in val["predictions"]} == {"validation"}
+    assert all(p["target_date"] > p["session_date"] for p in val["predictions"])
+    assert full["snapshot_ids"] and full["hardware"]["device"] == "cpu"
+
+
+@pytest.mark.db
+def test_forecast_errors(forecast_client):
+    client, _ = forecast_client
+    _assert_error(client.get("/api/v1/forecasts/00000000-0000-0000-0000-000000000000"), 404, "not_found")
+    _assert_error(client.get("/api/v1/forecasts", params={"symbol": "DOGE"}), 404, "unknown_symbol")
+    _assert_error(client.get("/api/v1/forecasts/not-a-uuid"), 422, "validation_error")
+    assert client.get("/api/v1/forecasts", params={"symbol": "MSFT"}).json()["items"] == []

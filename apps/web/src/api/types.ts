@@ -86,3 +86,63 @@ export interface ErrorBody {
     request_id: string | null;
   };
 }
+
+export type Segment = "walk_forward" | "validation" | "test";
+
+export interface SegmentMetrics {
+  n: number;
+  mae: number | null;
+  rmse: number | null;
+  mae_bps: number | null;
+  rmse_bps: number | null;
+  directional_accuracy: number | null;
+  directional_n?: number;
+  actual_up_share?: number;
+  coverage_80?: number | null;
+  pinball?: Record<string, number>;
+}
+
+export interface ForecastRunSummary {
+  id: string;
+  batch_id: string;
+  symbol: string;
+  model_name: string;
+  model_version: string;
+  target: string;
+  horizon: number;
+  created_at: ISODateTime;
+  data_first_session: ISODate;
+  data_last_session: ISODate;
+  boundaries: { validation_start: ISODate; test_start: ISODate };
+  test_evaluated: boolean;
+  validation: SegmentMetrics;
+  walk_forward_mean: SegmentMetrics;
+  test: SegmentMetrics | null;
+  runtime_ms: number;
+  code_version: string;
+}
+
+export interface ForecastRunList {
+  items: ForecastRunSummary[];
+  label: string;
+}
+
+export interface Prediction {
+  segment: Segment;
+  fold: number | null;
+  session_date: ISODate;
+  target_date: ISODate;
+  y_true: number;
+  y_pred: number;
+  q10: number | null;
+  q50: number | null;
+  q90: number | null;
+}
+
+export interface ForecastRunDetail extends ForecastRunSummary {
+  predictions: Prediction[];
+  rows: number;
+  warmup_dropped: number;
+  purged: number;
+  snapshot_ids: number[];
+}

@@ -102,3 +102,57 @@ class DailyBar(Base):
     stock_splits: Mapped[float | None] = mapped_column(Double)
     snapshot_id: Mapped[int] = mapped_column(ForeignKey("data_snapshots.id", ondelete="RESTRICT"), index=True)
     ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ForecastRun(Base):
+    """One model evaluated on one instrument with a fixed data snapshot and config."""
+
+    __tablename__ = "forecast_runs"
+    __table_args__ = (
+        CheckConstraint("horizon >= 1", name="horizon_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # uuid4
+    batch_id: Mapped[str] = mapped_column(String(36), index=True)  # runs created together
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="RESTRICT"), index=True)
+    model_name: Mapped[str] = mapped_column(String(64))
+    model_version: Mapped[str] = mapped_column(String(32))
+    target: Mapped[str] = mapped_column(String(64))
+    horizon: Mapped[int] = mapped_column(Integer)
+    feature_version: Mapped[str] = mapped_column(String(32))
+    feature_config: Mapped[dict] = mapped_column(JSONB)
+    split_config: Mapped[dict] = mapped_column(JSONB)
+    boundaries: Mapped[dict] = mapped_column(JSONB)
+    snapshot_ids: Mapped[list] = mapped_column(JSONB)  # data snapshots behind the bars used
+    data_first_session: Mapped[date] = mapped_column(Date)
+    data_last_session: Mapped[date] = mapped_column(Date)
+    rows: Mapped[int] = mapped_column(Integer)
+    warmup_dropped: Mapped[int] = mapped_column(Integer)
+    purged: Mapped[int] = mapped_column(Integer)
+    test_evaluated: Mapped[bool] = mapped_column()
+    params: Mapped[dict] = mapped_column(JSONB)
+    metrics: Mapped[dict] = mapped_column(JSONB)
+    runtime_ms: Mapped[float] = mapped_column(Double)
+    hardware: Mapped[dict] = mapped_column(JSONB)
+    code_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ForecastPrediction(Base):
+    __tablename__ = "forecast_predictions"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("forecast_runs.id", ondelete="CASCADE"), primary_key=True)
+    segment: Mapped[str] = mapped_column(String(16), primary_key=True)  # walk_forward | validation | test
+    session_date: Mapped[date] = mapped_column(Date, primary_key=True)  # forecast cutoff
+    fold: Mapped[int | None] = mapped_column(Integer)
+    target_date: Mapped[date] = mapped_column(Date)  # session whose close realises the label
+    y_true: Mapped[float] = mapped_column(Double)
+    y_pred: Mapped[float] = mapped_column(Double)
+    q10: Mapped[float | None] = mapped_column(Double)
+    q50: Mapped[float | None] = mapped_column(Double)
+    q90: Mapped[float | None] = mapped_column(Double)
+
+    __table_args__ = (
+        CheckConstraint("segment IN ('walk_forward', 'validation', 'test')", name="segment_valid"),
+        CheckConstraint("target_date > session_date", name="label_after_cutoff"),
+    )

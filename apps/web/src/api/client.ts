@@ -1,4 +1,4 @@
-import type { ErrorBody, InstrumentList, Market, MarketData, Ready } from "./types";
+import type { ErrorBody, ForecastRunDetail, ForecastRunList, InstrumentList, Market, MarketData, Ready, Segment } from "./types";
 
 /** An API failure with the backend's error code, or a network/parse failure. */
 export class ApiError extends Error {
@@ -58,4 +58,10 @@ export const api = {
     const qs = q.toString();
     return request<MarketData>(`/api/v1/market-data/${encodeURIComponent(symbol)}${qs ? `?${qs}` : ""}`, signal);
   },
+
+  forecasts: (symbol: string, signal?: AbortSignal) =>
+    request<ForecastRunList>(`/api/v1/forecasts?symbol=${encodeURIComponent(symbol)}`, signal),
+
+  forecastRun: (runId: string, segment?: Segment, signal?: AbortSignal) =>
+    request<ForecastRunDetail>(`/api/v1/forecasts/${encodeURIComponent(runId)}${segment ? `?segment=${segment}` : ""}`, signal),
 };

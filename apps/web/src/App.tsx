@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "./api/client";
 import type { Instrument, Market, MarketData } from "./api/types";
 import { useApi } from "./api/useApi";
+import { ForecastPanel } from "./components/ForecastPanel";
 import { InstrumentPicker } from "./components/InstrumentPicker";
 import { PriceChart, type PriceView } from "./components/PriceChart";
 import { ProvenancePanel } from "./components/ProvenancePanel";
@@ -106,6 +107,7 @@ function Detail({ instrument }: { instrument: Instrument }) {
               <p className="muted small">Showing the first {state.data.page.returned} sessions; more exist from {state.data.page.next_start}.</p>
             )}
           </section>
+          <ForecastPanel symbol={instrument.symbol} />
           <ProvenancePanel data={state.data} />
         </>
       ))}

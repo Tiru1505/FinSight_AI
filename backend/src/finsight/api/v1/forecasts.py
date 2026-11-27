@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Path, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from finsight.api.deps import get_session, require_api_key
+from finsight.api.v1.schemas import ForecastRunDetail, ForecastRunList, ForecastRunSummary, PredictionOut
+from finsight.core.errors import ApiError
+from finsight.db import queries
+from finsight.db.models import ForecastPrediction, ForecastRun, Instrument
+
+router = APIRouter(prefix="/api/v1", tags=["forecasts"], dependencies=[Depends(require_api_key)])
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def _summary(run: ForecastRun, symbol: str) -> dict:
+    return dict(
+        id=run.id, batch_id=run.batch_id, symbol=symbol, model_name=run.model_name,
+        model_version=run.model_version, target=run.target, horizon=run.horizon,
+        created_at=run.created_at, data_first_session=run.data_first_session,
+        data_last_session=run.data_last_session, boundaries=run.boundaries,
+        test_evaluated=run.test_evaluated, validation=run.metrics["validation"],
+        walk_forward_mean=run.metrics["walk_forward"]["mean"], test=run.metrics.get("test"),
+        runtime_ms=run.runtime_ms, code_version=run.code_version)
+
+
+@router.get("/forecasts", response_model=ForecastRunList, summary="Forecast runs for a symbol")
+def list_runs(
+    session: SessionDep,
+    symbol: Annotated[str, Query(min_length=1, max_length=32, pattern=r"^[\^A-Za-z0-9.\-]+$")],
+    latest_batch: bool = Query(True, description="Only runs from the most recent batch"),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ForecastRunList:
+    inst = queries.get_instrument(session, symbol)
+    if inst is None:
+        raise ApiError(404, "unknown_symbol", f"Symbol {symbol!r} is not configured.")
+    stmt = (select(ForecastRun).where(ForecastRun.instrument_id == inst.id)
+            .order_by(ForecastRun.created_at.desc(), ForecastRun.model_name))
+    runs = list(session.scalars(stmt.limit(limit)))
+    if latest_batch and runs:
+        runs = [r for r in runs if r.batch_id == runs[0].batch_id]
+    return ForecastRunList(items=[ForecastRunSummary(**_summary(r, inst.symbol)) for r in runs])
+
+
+@router.get("/forecasts/{run_id}", response_model=ForecastRunDetail, summary="One run with predictions")
+def get_run(
+    session: SessionDep,
+    run_id: Annotated[str, Path(pattern=r"^[0-9a-f\-]{36}$")],
+    segment: Literal["walk_forward", "validation", "test"] | None = None,
+) -> ForecastRunDetail:
+    row = session.execute(select(ForecastRun, Instrument.symbol)
+                          .join(Instrument, Instrument.id == ForecastRun.instrument_id)
+                          .where(ForecastRun.id == run_id)).first()
+    if row is None:
+        raise ApiError(404, "not_found", f"Forecast run {run_id} does not exist.")
+    run, symbol = row
+    stmt = select(ForecastPrediction).where(ForecastPrediction.run_id == run_id)
+    if segment:
+        stmt = stmt.where(ForecastPrediction.segment == segment)
+    preds = session.scalars(stmt.order_by(ForecastPrediction.session_date)).all()
+    return ForecastRunDetail(
+        **_summary(run, symbol), feature_config=run.feature_config, split_config=run.split_config,
+        params=run.params, metrics=run.metrics, snapshot_ids=run.snapshot_ids, rows=run.rows,
+        warmup_dropped=run.warmup_dropped, purged=run.purged, hardware=run.hardware,
+        predictions=[PredictionOut.model_validate(p, from_attributes=True) for p in preds])

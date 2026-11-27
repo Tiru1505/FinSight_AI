@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 
+from finsight.api.v1.forecasts import router as forecasts_router
 from finsight.api.v1.routes import router as v1_router
 from finsight.api.v1.schemas import Health, Ready
 from finsight.core.config import REPO_ROOT
@@ -113,6 +114,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return body if ok else JSONResponse(body.model_dump(), status_code=503)
 
     app.include_router(v1_router)
+    app.include_router(forecasts_router)
     return app
 
 

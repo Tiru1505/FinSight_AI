@@ -27,6 +27,7 @@ dev = ["pytest==9.2.0", "httpx==0.29.0"]
 [project.scripts]
 finsight-download = "finsight.data.download_yfinance:main"
 finsight-import = "finsight.db.import_cli:main"
+finsight-forecast = "finsight.forecasting.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
