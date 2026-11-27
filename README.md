@@ -14,7 +14,8 @@ Forecasts are research estimates with uncertainty, never promises.
 | 3 | FastAPI + React dashboard shell | done |
 | 4 | Features, time splits, baselines, leakage tests | done |
 | 5 | XGBoost and LSTM, artifacts, job queue | done |
-| 6 | Chronos-2 zero-shot | **done** |
+| 6 | Chronos-2 zero-shot | done |
+| 5b | Model improvements: 21y data, market context, pooled model, significance, conformal | **done** |
 | 7–10 | Backtest, PPO, RAG, deployment | not started |
 
 ## Quick start (Windows, Python 3.13)
@@ -162,6 +163,22 @@ cd backend && FINSIGHT_LIVE_CHRONOS=1 ../.venv/Scripts/python -m pytest tests/te
 
 The dashboard lists the newest run of each model and warns if runs aren't comparable
 (different data window or split dates).
+
+## Model improvements (Phase 5b)
+
+- **History:** about 21 years (2005 to 2026; ^NSEI from Sept 2007), downloaded with
+  `finsight-download --start 2005-01-01 --end 2026-11-26`.
+- **features-v2** (the default; `--features v1` turns it off): own-market index returns,
+  excess return, the other market's latest *already-closed* session (compared by UTC close
+  time), opening gap, and a volatility-scaled return.
+- **`xgboost_pooled`:** one model trained on every symbol's training rows, with a
+  volatility-scaled target.
+- **Shared split dates:** calendar boundaries are shared by all symbols, so re-running one
+  symbol gives the same splits as a full run.
+- **Every model vs the historical mean:** Diebold–Mariano p-value plus a block-bootstrap
+  95% CI for the relative MAE change (`vs mean` column).
+- **Calibrated intervals:** conformalised 80% intervals, calibrated only on walk-forward
+  predictions realised before the validation period (`80% (calibrated)` column).
 
 ## Tests
 

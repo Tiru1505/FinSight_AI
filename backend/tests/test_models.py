@@ -150,7 +150,9 @@ def test_lstm_records_training_curve_and_device(lstm_fit):
 def test_xgb_importance_and_rounds(xgb_fit):
     p = xgb_fit[0].params()
     assert p["rounds"]["point"] >= 1 and p["rounds"]["quantile"] >= 1
-    assert abs(sum(p["importance_gain_share"].values()) - 1) < 0.01 or not p["importance_gain_share"]
+    shares = [s for _, s in p["importance_gain_share"]]
+    assert not shares or abs(sum(shares) - 1) < 0.01
+    assert shares == sorted(shares, reverse=True)  # ordered list survives JSONB storage
     assert "not causal" in p["importance_caveat"]
 
 

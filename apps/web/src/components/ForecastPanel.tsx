@@ -12,8 +12,24 @@ const MODEL_LABEL: Record<string, string> = {
   xgboost: "XGBoost",
   lstm: "LSTM",
   chronos2: "Chronos-2 (zero-shot)",
+  xgboost_pooled: "XGBoost pooled",
 };
-const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "lstm", "chronos2"];
+const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "xgboost_pooled", "lstm", "chronos2"];
+
+function VsMean({ m, model }: { m: SegmentMetrics; model: string }) {
+  const r = m.vs_reference;
+  if (model === "historical_mean") return <span className="muted" title="This is the reference model">ref</span>;
+  if (!r) return <span className="muted" title="Run predates significance testing; re-run this model">n/a</span>;
+  const rel = r.bootstrap.rel_mae_change * 100;
+  const ci = `${(r.bootstrap.ci_low * 100).toFixed(1)}% to ${(r.bootstrap.ci_high * 100).toFixed(1)}%`;
+  const p = r.p_value == null ? "n/a" : r.p_value < 0.001 ? "<0.001" : r.p_value.toFixed(3);
+  const cls = r.verdict === "better" ? "up" : r.verdict === "worse" ? "down" : "muted";
+  return (
+    <span className={cls} title={`MAE change vs historical mean ${rel.toFixed(1)}% (95% CI ${ci}); Diebold-Mariano p = ${p}. ${r.verdict}.`}>
+      {rel >= 0 ? "+" : ""}{rel.toFixed(1)}% <span className="small">p={p}</span>
+    </span>
+  );
+}
 
 /** Queues a job for this symbol and follows it. Training happens in finsight-worker. */
 function RunModelsButton({ symbol, onDone }: { symbol: string; onDone: () => void }) {
@@ -83,7 +99,10 @@ function MetricsTable({ runs, selected, onSelect }:
             <th scope="col" title="Mean absolute error of next-session log return, validation segment">MAE (bp)</th>
             <th scope="col">RMSE (bp)</th>
             <th scope="col" title="Share of non-zero forecasts with the right sign">Direction</th>
+            <th scope="col" title="Relative MAE vs the historical-mean reference, with Diebold-Mariano p-value. Coloured only if p < 0.05.">vs mean</th>
             <th scope="col" title="Share of actual returns inside the 10–90% band; ~80% is calibrated">80% coverage</th>
+            <th scope="col" title="Static conformal calibration fitted on walk-forward rows before the validation period">80% static CQR</th>
+            <th scope="col" title="Adaptive conformal inference: the band adjusts day by day using only already-realised outcomes">80% adaptive</th>
             <th scope="col" title="Mean MAE over expanding walk-forward folds (train+validation)">Walk-fwd MAE</th>
             <th scope="col">Test</th>
           </tr>
@@ -101,7 +120,14 @@ function MetricsTable({ runs, selected, onSelect }:
                 <td className={v.mae_bps === best ? "best" : ""}>{num(v.mae_bps)}</td>
                 <td>{num(v.rmse_bps)}</td>
                 <td>{v.directional_accuracy == null ? <span className="muted" title="Predicts zero change; direction undefined">n/a</span> : pct(v.directional_accuracy)}</td>
+                <td><VsMean m={v} model={r.model_name} /></td>
                 <td>{pct(v.coverage_80)}</td>
+                <td title={v.conformal ? `band ${v.conformal.correction_bps >= 0 ? "widened" : "narrowed"} by ${Math.abs(v.conformal.correction_bps).toFixed(1)} bp per side; ${v.conformal.calibration_n} calibration rows` : "not enough calibration rows"}>
+                  {v.conformal ? pct(v.conformal.coverage_80) : "n/a"}
+                </td>
+                <td title={v.conformal_adaptive ? `mean band width ${v.conformal_adaptive.mean_width_bps.toFixed(0)} bp, gamma ${v.conformal_adaptive.gamma}` : ""}>
+                  {v.conformal_adaptive ? pct(v.conformal_adaptive.coverage_80) : "n/a"}
+                </td>
                 <td>{num(r.walk_forward_mean.mae_bps)}</td>
                 <td>{r.test ? num(r.test.mae_bps) : <span className="muted" title="Test set is sealed until models are frozen">sealed</span>}</td>
               </tr>

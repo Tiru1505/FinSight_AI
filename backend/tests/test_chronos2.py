@@ -132,3 +132,10 @@ def test_live_chronos2_smoke():
     assert (fc.quantiles[0.1] <= fc.quantiles[0.9]).all()
     assert abs(fc.point).max() < 0.2  # a daily log return, not a price level
     assert CACHE_DIR.exists()
+
+
+def test_horizon_check_tolerates_gaps_in_history(fake):
+    _, loader = fake
+    _, split, history = prepared()
+    gappy = history.drop(index=history.index[300])  # a row dropped for an incomplete feature
+    Chronos2Forecaster(loader=loader).fit(split.train, gappy)  # must not raise

@@ -312,3 +312,68 @@ wording. It's corrected in the manifest (v2), the processed sidecar, the API
   small positive drift. TCS is 52.3% against a 43.2% up share, but that's one result out of 8 symbols ×
   several models on about 176 days, so it isn't evidence of skill without a significance test.
 - **Cost:** about 49 s per symbol (about 1,000 rolling forecasts, 68 ms each on CPU); 6.5 minutes for all 8.
+
+## D21: Model improvements (Phase 5b)
+
+**What changed**
+- **Data:** about 21 years (2005-01-03 to 2026-11-26; ^NSEI from 2007-09-17), 42,963 bars. All 17
+  splits passed the split-adjustment check. Overlapping rows from the 2026-11-26 snapshot differed
+  only by Adj Close float noise (≤ 5e-7 relative) and one late-filled volume per symbol. The importer
+  counts these as revisions; that's harmless but inflates the count. A tolerance is a possible later fix.
+- **features-v2:** own-market index return (1 and 5 sessions), excess return, the other market's latest
+  session that closed *strictly before* this session's close (compared as UTC instants), opening gap
+  `log(open_t / close_{t-1})`, and `logret_1 / vol_20`. Rows with a missing index session are dropped,
+  not filled. For Indian stocks this also drops 2005 to Sept 2007, before ^NSEI history starts.
+- **Shared split dates:** boundaries come from the union of every configured instrument's cutoff dates.
+  A one-symbol re-run uses the same dates as a full run. The walk-forward start is 750 dates
+  (capped at a third of dev dates on small data).
+- **`xgboost_pooled`:** one model trained on all symbols' training rows (common features plus is_index
+  and is_india), with target `y / vol_20` rescaled at prediction time.
+- **Significance:** each model is compared with historical_mean on the same rows: Diebold–Mariano with
+  the HLN correction plus a moving-block bootstrap (block 10, 2,000 draws) 95% CI for the relative MAE change.
+- **Conformal:** static CQR calibrated on walk-forward predictions realised before the validation start,
+  and adaptive conformal inference (Gibbs & Candès 2021, gamma = 0.005, not tuned). The adaptive version
+  uses only labels already realised.
+- **Fixes:** XGBoost importance is stored as an ordered list (JSONB doesn't keep key order). Chronos-2's
+  horizon check now tolerates gaps in the feature history.
+
+**Before / after** (validation: before = 2025-06-18 to 2026-03-04, 176 days per symbol; after = 2021-03-03
+to 2024-01-12, 707 days per symbol. The periods differ, so only metrics *relative to the baseline on the
+same period* and calibration error are compared.)
+
+| Model | Rel. MAE vs mean, before (median [range]) | After | Significant after (DM p<0.05) |
+|---|---|---|---|
+| XGBoost | +0.16% [-0.27, +3.03] | -0.02% [-0.07, +0.48] | 1 better (^NSEI, -0.1%), 7 n.s. |
+| XGBoost pooled | (new) | +0.04% [-0.03, +0.16] | 8 n.s. |
+| LSTM | +1.80% [+0.27, +2.87] | +0.05% [-0.93, +1.64] | 8 n.s. |
+| Chronos-2 | +0.37% [+0.01, +0.84] | +0.12% [-0.15, +0.57] | 8 n.s. |
+
+| 80% interval: mean abs(coverage - 80) in pp | Raw before | Raw after | Static CQR | Adaptive |
+|---|---|---|---|---|
+| Historical mean | 7.7 | 7.0 | 10.4 | 0.8 |
+| XGBoost | 5.1 | 4.4 | 5.7 | 1.0 |
+| XGBoost pooled | n/a | 2.1 | 1.9 | 0.4 |
+| LSTM | 4.7 | 4.1 | 5.2 | 1.4 |
+| Chronos-2 | 1.9 | 1.6 | 2.0 | 0.3 |
+
+**Interpretation**
+- More data and the improvements removed the models' *worse than baseline* behaviour (the LSTM went from
+  +1.8% to +0.05%; XGBoost's worst case from +3.0% to +0.5%). But no model beats the historical mean on
+  next-session point error in a way that survives a significance test. The one p < 0.05 (XGBoost on ^NSEI)
+  is expected by chance among 32 tests and is 0.1% in size. Direction accuracy stays within ±2.6 pp of
+  the up-day share.
+- **Intervals are where the work paid off.** Static CQR *hurt* when volatility regimes differed between
+  calibration (2008–2020) and validation (2021–2023): baseline coverage fell to 58% on NVDA. Adaptive
+  conformal brings every model and symbol to 78.9–84.4%, with mean error under 1.5 pp. Chronos-2 and the
+  pooled XGBoost are best calibrated even before adjustment (1.6 and 2.1 pp).
+- The pooled model's largest gains come from the new context features (gap_1, foreign_logret_1);
+  AAPL's own model leans on mkt_logret_1 and mkt_logret_5. That shows what the trees use, not what causes returns.
+- **Cost:** main models took 10 minutes; Chronos-2 took 45 minutes (5.6 minutes per symbol, CPU, about
+  4,700 forecasts per symbol). The Chronos-2 batch's adaptive-conformal numbers were computed from its
+  stored predictions (marked `backfilled_from_stored_predictions`), because that run started before the
+  metric existed; the computation is the same function on the same rows.
+- **Incident:** after the code changes the API and worker kept running old code until restarted. The API
+  returned 500 on `/api/v1/forecasts`, and a dashboard job produced four INFY.NS runs with the old features
+  (batch `ca2e9527`, still stored, superseded in listings). Lesson: restart the API and worker after
+  backend changes. Running uvicorn with `--reload` in dev would also help.
+- **Test set:** still sealed for every model.

@@ -85,8 +85,9 @@ class XGBoostForecaster:
             "hyperparameters": {k: v for k, v in self.cfg.items()},
             "rounds": self._rounds,
             "features": self._cols,
-            "importance_gain_share": {k: round(v / total, 4) for k, v in
-                                      sorted(gain.items(), key=lambda kv: -kv[1])},
+            # list of [feature, share] pairs, largest first (a JSON object's key order is not kept by JSONB)
+            "importance_gain_share": [[k, round(v / total, 4)] for k, v in
+                                      sorted(gain.items(), key=lambda kv: -kv[1])],
             "importance_caveat": "Split gain shows what the trees used, not causal effect.",
             "library": {"xgboost": xgb.__version__},
         }
@@ -97,3 +98,34 @@ class XGBoostForecaster:
         (directory / "meta.json").write_text(json.dumps(
             {"features": self._cols, "rounds": self._rounds, "quantiles": QUANTILES,
              "params": self.cfg}, indent=2, default=str))
+
+
+class PooledXGBoost(XGBoostForecaster):
+    """One XGBoost model trained on the training rows of every symbol in the experiment.
+
+    Target is volatility-scaled: y / vol_20 (vol_20 is known at the cutoff), so symbols with
+    different volatility share one scale-free target; forecasts are multiplied back by vol_20.
+    Features are the columns common to all symbols plus is_index / is_india flags.
+    """
+
+    name = "xgboost_pooled"
+    version = "1"
+    pooled = True
+    vol_col = "vol_20"
+
+    def fit(self, train: pd.DataFrame, history: pd.DataFrame | None = None):
+        if self.vol_col not in train.columns:
+            raise ValueError(f"pooled model needs the {self.vol_col} feature")
+        scaled = train.copy()
+        scaled["y"] = train["y"] / train[self.vol_col]
+        return super().fit(scaled, history)
+
+    def predict(self, rows: pd.DataFrame, history: pd.DataFrame | None = None) -> Forecast:
+        fc = super().predict(rows, history)
+        vol = rows[self.vol_col].to_numpy()
+        fc.point = fc.point * vol
+        fc.quantiles = {q: s * vol for q, s in fc.quantiles.items()}
+        return fc
+
+    def params(self) -> dict:
+        return super().params() | {"target_scaling": f"y / {self.vol_col} (multiplied back at prediction)"}

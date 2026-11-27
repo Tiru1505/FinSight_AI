@@ -90,3 +90,72 @@ def drop_warmup(features: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """Remove rows where any feature is NaN (warm-up or missing inputs). Explicit, counted."""
     mask = features[feature_columns(features)].notna().all(axis=1)
     return features[mask], int((~mask).sum())
+
+
+# ---- features-v2: market context (Phase 5b) ---------------------------------------------
+
+FEATURE_VERSION_V2 = "features-v2"
+
+
+@dataclass(frozen=True)
+class MarketContext:
+    """Index bars used as context for one instrument.
+
+    own_index: the instrument's own-market index (None for an index itself), aligned on the
+      same exchange session dates; a missing index session leaves NaN (that row is then
+      dropped as incomplete, never filled).
+    foreign_index: the other market's index. Each row gets the foreign session that had
+      *closed strictly before* this row's session close (compared as UTC instants), so
+      nothing from a later close can leak in.
+    """
+    own_index: pd.DataFrame | None
+    foreign_index: pd.DataFrame | None
+    own_tz: str
+    own_close: str  # HH:MM exchange-local
+    foreign_tz: str
+    foreign_close: str
+
+
+def session_close_utc(dates: pd.Series, tz: str, close: str) -> pd.Series:
+    hh, mm = map(int, close.split(":"))
+    local = pd.to_datetime(pd.Series(dates).astype(str)) + pd.Timedelta(hours=hh, minutes=mm)
+    return local.dt.tz_localize(tz).dt.tz_convert("UTC")
+
+
+def _index_returns(index_bars: pd.DataFrame) -> pd.DataFrame:
+    adj = index_bars["adj_close"].astype(float)
+    lp = np.log(adj)
+    return pd.DataFrame({"session_date": index_bars["session_date"].to_numpy(),
+                         "r1": (lp - lp.shift(1)).to_numpy(), "r5": (lp - lp.shift(5)).to_numpy()})
+
+
+def add_market_context(features: pd.DataFrame, bars: pd.DataFrame, ctx: MarketContext) -> pd.DataFrame:
+    out = features.copy()
+    # Opening gap: today's open vs yesterday's close (both split-adjusted, so splits don't show
+    # up as gaps; ex-dividend drops do, which is real price information).
+    out["gap_1"] = np.log(bars["open"].astype(float) / bars["close"].astype(float).shift(1)).to_numpy()
+    vol_col = next((c for c in features.columns if c.startswith("vol_")), None)
+    if vol_col:
+        out["logret_1_volscaled"] = features["logret_1"] / features[vol_col]
+
+    if ctx.own_index is not None:
+        idx = _index_returns(ctx.own_index).rename(columns={"r1": "mkt_logret_1", "r5": "mkt_logret_5"})
+        merged = out[["session_date"]].merge(idx, on="session_date", how="left")
+        out["mkt_logret_1"] = merged["mkt_logret_1"].to_numpy()
+        out["mkt_logret_5"] = merged["mkt_logret_5"].to_numpy()
+        out["excess_logret_1"] = out["logret_1"] - out["mkt_logret_1"]
+
+    if ctx.foreign_index is not None:
+        fx = _index_returns(ctx.foreign_index)
+        fx["close_utc"] = session_close_utc(fx["session_date"], ctx.foreign_tz, ctx.foreign_close).to_numpy()
+        own = pd.DataFrame({"row": np.arange(len(out)),
+                            "close_utc": session_close_utc(out["session_date"], ctx.own_tz, ctx.own_close).to_numpy()})
+        m = pd.merge_asof(own.sort_values("close_utc"), fx.sort_values("close_utc")[["close_utc", "r1"]],
+                          on="close_utc", direction="backward", allow_exact_matches=False).sort_values("row")
+        out["foreign_logret_1"] = m["r1"].to_numpy()
+    return out
+
+
+def build_features_v2(bars: pd.DataFrame, cfg: FeatureConfig, ctx: MarketContext | None) -> pd.DataFrame:
+    base = build_features(bars, cfg)
+    return base if ctx is None else add_market_context(base, bars, ctx)

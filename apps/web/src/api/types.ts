@@ -100,6 +100,15 @@ export interface SegmentMetrics {
   actual_up_share?: number;
   coverage_80?: number | null;
   pinball?: Record<string, number>;
+  vs_reference?: {
+    reference: string;
+    p_value: number | null;
+    dm_stat: number | null;
+    verdict: "better" | "worse" | "no significant difference";
+    bootstrap: { rel_mae_change: number; ci_low: number; ci_high: number; level: number };
+  };
+  conformal?: { coverage_80: number; correction_bps: number; calibration_n: number; mean_width_bps: number };
+  conformal_adaptive?: { coverage_80: number; mean_width_bps: number; gamma: number };
 }
 
 export interface ForecastRunSummary {
@@ -113,7 +122,7 @@ export interface ForecastRunSummary {
   created_at: ISODateTime;
   data_first_session: ISODate;
   data_last_session: ISODate;
-  boundaries: { validation_start: ISODate; test_start: ISODate };
+  boundaries: { validation_start: ISODate; test_start: ISODate; fold_starts?: ISODate[] };
   test_evaluated: boolean;
   validation: SegmentMetrics;
   walk_forward_mean: SegmentMetrics;
@@ -148,7 +157,7 @@ export interface ForecastRunDetail extends ForecastRunSummary {
   snapshot_ids: number[];
 }
 
-export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm" | "chronos2";
+export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm" | "chronos2" | "xgboost_pooled";
 
 export interface ForecastJob {
   id: string;

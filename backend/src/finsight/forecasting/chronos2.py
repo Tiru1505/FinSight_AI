@@ -78,11 +78,15 @@ class Chronos2Forecaster:
         self._context_used: list[int] = []
 
     def _check_horizon(self, frame: pd.DataFrame, history: pd.DataFrame) -> None:
-        """Every label must be realised at the *next* session (horizon 1)."""
-        nxt = history["session_date"].shift(-1)
-        lookup = dict(zip(history["session_date"], nxt))
-        expected = frame["session_date"].map(lookup)
-        if not (expected == frame["target_date"]).all():
+        """Every label must be realised at the *next* session (horizon 1): no session in the
+        history may lie strictly between a cutoff and its target date. (The history can have
+        gaps where a row was dropped for an incomplete context feature, so we don't require
+        the target to be the next *history* row.)"""
+        hist = np.sort(pd.to_datetime(history["session_date"]).to_numpy())
+        cut = pd.to_datetime(frame["session_date"]).to_numpy()
+        tgt = pd.to_datetime(frame["target_date"]).to_numpy()
+        between = np.searchsorted(hist, tgt, side="left") - np.searchsorted(hist, cut, side="right")
+        if (between > 0).any() or (tgt <= cut).any():
             raise ValueError("Chronos2Forecaster supports horizon 1 (next-session return) only")
 
     def fit(self, train: pd.DataFrame, history: pd.DataFrame | None = None):

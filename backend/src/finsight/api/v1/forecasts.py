@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Annotated, Literal
 
@@ -48,7 +49,7 @@ def list_runs(
     runs = list(session.scalars(stmt.limit(limit)))
     runs.sort(key=lambda r: r.created_at, reverse=True)
     # Runs are comparable only when they share target, splits and data window.
-    keys = {(r.target, r.data_first_session, r.data_last_session, tuple(sorted(r.boundaries.items())))
+    keys = {(r.target, r.data_first_session, r.data_last_session, json.dumps(r.boundaries, sort_keys=True))
             for r in runs}
     return ForecastRunList(items=[ForecastRunSummary(**_summary(r, inst.symbol)) for r in runs],
                            comparable=len(keys) <= 1)

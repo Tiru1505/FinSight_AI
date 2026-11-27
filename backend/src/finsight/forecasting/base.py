@@ -57,7 +57,7 @@ def save_artifacts(model, directory: Path) -> dict[str, str]:
 
 
 def feature_cols(frame: pd.DataFrame) -> list[str]:
-    return [c for c in frame.columns if c not in ("session_date", "target_date", "y")]
+    return [c for c in frame.columns if c not in ("session_date", "target_date", "y", "symbol")]
 
 
 def inner_split(train: pd.DataFrame, fraction: float = 0.15) -> tuple[pd.DataFrame, pd.DataFrame]:

@@ -97,7 +97,7 @@ class ForecastRunSummary(BaseModel):
     created_at: datetime
     data_first_session: date
     data_last_session: date
-    boundaries: dict[str, str]
+    boundaries: dict
     test_evaluated: bool
     validation: dict = Field(description="Validation-segment metrics")
     walk_forward_mean: dict
@@ -137,7 +137,7 @@ class ForecastRunDetail(ForecastRunSummary):
     predictions: list[PredictionOut]
 
 
-ModelName = Literal["persistence", "historical_mean", "xgboost", "lstm", "chronos2"]
+ModelName = Literal["persistence", "historical_mean", "xgboost", "lstm", "chronos2", "xgboost_pooled"]
 
 
 class ForecastJobRequest(BaseModel):
