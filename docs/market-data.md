@@ -10,7 +10,7 @@
 | Model stocks | Yahoo through yfinance (as before) | none | Personal, research or educational use |
 
 NSE's page says developers may build apps and dashboards on the feed, while its website terms restrict
-automated collection in general. FinSight therefore stays light: about 110 to 200 small requests a day with a
+automated collection in general. FinSight therefore stays light: about 110 to 200 small requests per run, two runs a day, with a
 pause between them, and a year of prices for a company only when someone opens it. If you share FinSight
 widely or use it commercially, ask NSE first.
 
@@ -20,7 +20,19 @@ What follows from these rules in the code:
 - `finsight-market purge --market usa` deletes a market's data.
 - NSE's server also offers a maintenance tool. FinSight calls only named read tools.
 
-## What happens each day
+## When it runs
+
+Both markets are fetched at **9:30 am New York** (US open: 8:00 pm in India in winter, 7:00 pm in summer) and again at
+**9:15 am India** (India open), Monday to Friday.
+
+- At an opening there are only first trades, so each run stores the latest *finished* day. At the US open that is
+  India's day just ended and the previous US day. At the India open the same days are fetched again, which picks up
+  corrections.
+- Massive's free plan releases a US day after midnight New York time, so each US day arrives at the next US open.
+- A failed run is retried hourly. If the source has nothing newer, or the data looks bad, there are up to 4 tries per
+  opening. If the computer was off, the missed opening runs when the worker starts.
+
+## What happens in each run
 
 1. The Yahoo prices behind the 8 model stocks are refreshed.
 2. The exchange's company list and the day's prices are fetched. Fund reference values (INAV) and temporary
@@ -28,7 +40,7 @@ What follows from these rules in the code:
 3. Impossible prices are rejected. Missing values stay missing.
 4. Stocks that moved sharply are checked for a split or bonus that day, because NSE's "previous close" isn't
    adjusted and would look like a crash.
-5. Prices are saved and the day is reviewed. A day rated *bad* is fetched again, up to 4 times.
+5. Prices are saved and the day is reviewed. A day rated *bad* is fetched again.
 
 ## The review
 

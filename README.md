@@ -340,12 +340,13 @@ dashboard then shows "Local mode".
 
 ## Every listed company, every day (Phase 12)
 
-`finsight-worker` fetches each market once a day, checks the data and writes a plain review. It retries
+`finsight-worker` fetches both markets when the US market opens (9:30 am New York) and again when the India
+market opens (9:15 am India), checks the data and writes a plain review. It retries
 hourly after a problem, waits out holidays, and catches up after the computer was off. The worker and
 Docker must be running.
 
-- **India:** NSE's official free feed, after 7:00 pm India time. No key needed.
-- **US:** your own free Massive key in `MASSIVE_API_KEY`, after 12:30 am New York time. Admins only.
+- **India:** NSE's official free feed. No key needed.
+- **US:** your own free Massive key in `MASSIVE_API_KEY`. Admins only.
 - **Pages:** *Market today* (rises, falls, most traded, search) for everyone; *Admin → Daily data* for runs.
 - **Any company** can be opened and added to My stocks. A year of prices loads the first time it's opened.
 

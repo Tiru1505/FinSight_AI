@@ -74,7 +74,7 @@ def review(session: SessionDep, me: Me, market: Market = "india", day: date | No
     if r is None:
         return None
     return {"market": market, "session_date": r.session_date, "created_at": r.created_at,
-            "expected_session": service.expected_session(market, service._now()), **r.report}
+            "expected_session": service.expected_session(market, service.last_open(service._now())), **r.report}
 
 
 @router.get("/companies", summary="Search every listed company")
@@ -136,7 +136,7 @@ def status(session: SessionDep) -> dict:
         runs = session.scalars(select(MarketFetch).where(MarketFetch.market == m).order_by(MarketFetch.id.desc()).limit(8)).all()
         out.append({
             "market": m, "configured": service.configured(m), "latest_session": service.latest_session(session, m),
-            "expected_session": service.expected_session(m, now),
+            "expected_session": service.expected_session(m, service.last_open(now)),
             "companies": session.scalar(select(func.count()).select_from(ListedCompany).where(
                 ListedCompany.market == m, ListedCompany.is_active)),
             "named": session.scalar(select(func.count()).select_from(ListedCompany).where(
@@ -144,7 +144,7 @@ def status(session: SessionDep) -> dict:
             "runs": [{"id": r.id, "status": r.status, "requested_by": r.requested_by, "created_at": r.created_at,
                       "finished_at": r.finished_at, "session_date": r.session_date, "listed": r.listed, "received": r.received,
                       "inserted": r.inserted, "updated": r.updated, "message": r.message} for r in runs]})
-    return {"markets": out}
+    return {"markets": out, "next_run": service.next_open(now)}
 
 
 class FetchIn(BaseModel):

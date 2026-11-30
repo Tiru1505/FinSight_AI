@@ -210,7 +210,8 @@ def validate_snapshot(inst: Instrument, csv_path: Path, raw_root: Path) -> Symbo
 
 def latest_snapshot(inst: Instrument, raw_root: Path) -> Path | None:
     candidates = sorted((raw_root / inst.market / inst.safe_name).glob(f"{inst.safe_name}_1d_*.csv"),
-                        key=lambda p: (SNAPSHOT_RE.search(p.name) or [None] * 4)[3] or "")
+                        # Download date first; two downloads on one day differ by the last day they cover.
+                        key=lambda p: (m[3], m[2]) if (m := SNAPSHOT_RE.search(p.name)) else ("", ""))
     return candidates[-1] if candidates else None
 
 

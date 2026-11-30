@@ -621,3 +621,6 @@ same period* and calibration error are compared.)
 - **First real run (2026-11-30):** 3,542 listings, 3,428 prices, about a minute. The first attempt showed TECHM -48%
   and INTERARCH -80%: NSE's previous close is unadjusted on bonus and split days. Sharp movers are now checked against
   corporate actions. It also showed that about 190 "stocks" were INAV codes, now left out.
+- **Schedule (user's choice, 2026-12-01):** both markets at the US open and again at the India open, replacing the first
+  "when published" schedule. Readiness is judged at the opening, so nothing runs between openings. The first run of an
+  opening refetches a stored day to catch corrections; retries don't.

@@ -93,7 +93,7 @@ export const api = {
   company: (key: string, signal?: AbortSignal) =>
     request<CompanyDetail>(`/api/v1/market/company?key=${encodeURIComponent(key)}`, signal),
 
-  marketStatus: (signal?: AbortSignal) => request<{ markets: MarketStatus[] }>("/api/v1/market/status", signal),
+  marketStatus: (signal?: AbortSignal) => request<{ markets: MarketStatus[]; next_run: string }>("/api/v1/market/status", signal),
 
   fetchMarket: (market: Market) =>
     request<{ id: number }>("/api/v1/market/fetch", undefined, [], { method: "POST", body: { market } }),

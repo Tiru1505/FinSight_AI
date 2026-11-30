@@ -21,8 +21,10 @@ MARKETS = ("india", "usa")
 TZ = {"india": ZoneInfo("Asia/Kolkata"), "usa": ZoneInfo("America/New_York")}
 INDIA_READY = (19, 0)  # NSE closes 15:30 IST and publishes final numbers in the evening
 US_READY = (0, 30)  # Massive's free plan releases a day after midnight New York time
-RETRY, RETRY_NO_DATA = timedelta(minutes=60), timedelta(hours=4)
-MAX_TRIES = 4
+# Both markets are fetched at each of these moments, Monday to Friday, in that market's own time.
+OPENS = {"india": (9, 15), "usa": (9, 30)}
+RETRY = timedelta(minutes=60)
+MAX_TRIES = 4  # per opening, when the source answers but has nothing newer or the data looks bad
 LOCK_KEY = {"india": 730_001, "usa": 730_002}
 
 
@@ -45,35 +47,49 @@ def expected_session(market: str, now: datetime) -> date:
     return d
 
 
+def _opens(market: str, now: datetime):
+    """This market's weekday opening moments around `now`, oldest first. Daylight saving is handled by the zone."""
+    tz, (h, m) = TZ[market], OPENS[market]
+    today = now.astimezone(tz).date()
+    for k in range(-5, 6):
+        d = today + timedelta(days=k)
+        if d.weekday() < 5:
+            yield datetime(d.year, d.month, d.day, h, m, tzinfo=tz).astimezone(timezone.utc)
+
+
+def last_open(now: datetime) -> datetime:
+    return max(t for mk in MARKETS for t in _opens(mk, now) if t <= now)
+
+
+def next_open(now: datetime) -> datetime:
+    return min(t for mk in MARKETS for t in _opens(mk, now) if t > now)
+
+
 def latest_session(session: Session, market: str) -> date | None:
     return session.scalar(select(func.max(MarketReview.session_date)).where(MarketReview.market == market))
 
 
-def settled_session(session: Session, market: str) -> date | None:
-    """The newest session we don't need to fetch again. One with bad data is retried a few times."""
+def plan(session: Session, market: str, now: datetime) -> str | None:
+    """What the scheduler should do now: "first" (the opening's run), "retry", or None."""
+    slot = last_open(now)
+    runs = session.scalars(select(MarketFetch).where(MarketFetch.market == market, MarketFetch.created_at >= slot)
+                           .order_by(MarketFetch.id)).all()
+    if not runs:
+        return "first"
+    last = runs[-1]
+    if last.status in ("queued", "running") or now - (last.finished_at or last.created_at) < RETRY:
+        return None
+    if last.status == "failed":
+        return "retry"
+    if len(runs) >= MAX_TRIES or not configured(market):
+        return None
     latest = latest_session(session, market)
-    if latest is None or session.scalar(select(MarketReview.verdict).where(
-            MarketReview.market == market, MarketReview.session_date == latest)) != "bad":
-        return latest
-    tries = session.scalar(select(func.count()).select_from(MarketFetch).where(
-        MarketFetch.market == market, MarketFetch.session_date == latest, MarketFetch.status == "succeeded"))
-    return latest if tries >= MAX_TRIES else latest - timedelta(days=1)
-
-
-def is_due(session: Session, market: str, now: datetime) -> bool:
-    if configured(market):
-        have = settled_session(session, market)
-    else:  # no whole-market key: the Yahoo model stocks are still refreshed once per session
-        have = session.scalar(select(func.max(MarketFetch.session_date)).where(
-            MarketFetch.market == market, MarketFetch.status == "succeeded"))
-    if have is not None and have >= expected_session(market, now):
-        return False
-    last = session.scalars(select(MarketFetch).where(MarketFetch.market == market)
-                           .order_by(MarketFetch.id.desc()).limit(1)).first()
-    if last is None:
-        return True
-    wait = RETRY_NO_DATA if last.status == "no_new_data" else RETRY
-    return now - (last.finished_at or last.created_at) >= wait
+    # Measured at the opening itself, so nothing is fetched between two openings just because a new day was published.
+    if latest is None or latest < expected_session(market, slot):
+        return "retry"
+    verdict = session.scalar(select(MarketReview.verdict).where(MarketReview.market == market,
+                                                                MarketReview.session_date == latest))
+    return "retry" if verdict == "bad" else None
 
 
 def save_quotes(session: Session, ids: dict[str, int], quotes: list[Quote], source: str) -> tuple[int, int]:
@@ -133,12 +149,15 @@ def _finish(factory: sessionmaker, fetch_id: int, **values) -> None:
 
 
 def run_fetch(factory: sessionmaker, market: str, source=None, fetch_id: int | None = None,
-              requested_by: str = "schedule", now: datetime | None = None) -> int:
-    """Fetch, store and review the latest session. Never raises for source problems; the result is recorded."""
+              requested_by: str = "schedule", now: datetime | None = None, refresh: bool = False) -> int:
+    """Fetch, store and review the latest session. Never raises for source problems; the result is recorded.
+
+    With `refresh`, a session that is already stored is fetched again, which picks up the exchange's corrections.
+    """
     source, now = source or make_source(market), now or _now()
     with factory.begin() as s:
         if fetch_id is None:
-            f = MarketFetch(market=market, status="running", requested_by=requested_by)
+            f = MarketFetch(market=market, status="running", requested_by=requested_by, created_at=now)
             s.add(f)
             s.flush()
             fetch_id = f.id
@@ -151,7 +170,10 @@ def run_fetch(factory: sessionmaker, market: str, source=None, fetch_id: int | N
             return fetch_id
         try:
             with factory() as s:
-                known = settled_session(s, market)
+                known = None if refresh else latest_session(s, market)
+                if known and s.scalar(select(MarketReview.verdict).where(
+                        MarketReview.market == market, MarketReview.session_date == known)) == "bad":
+                    known -= timedelta(days=1)
             today = now.astimezone(TZ[market]).date()
             day = source.latest_day(today, known)
             if day is None:
@@ -236,14 +258,22 @@ def adjusted_closes(bars: list[tuple[date, float]], actions: list[dict], adjust:
 
 # ---- schedule -------------------------------------------------------------------------------
 
-def update_yahoo(market: str) -> None:
+def last_finished_day(market: str, now: datetime) -> date:
+    """The newest local date whose trading is over (both exchanges have closed and settled by 16:30 local time)."""
+    local = now.astimezone(TZ[market])
+    return local.date() - timedelta(days=0 if (local.hour, local.minute) >= (16, 30) else 1)
+
+
+def update_yahoo(market: str, now: datetime | None = None) -> None:
     """Bring the model stocks up to date too (full history, so adjusted prices stay consistent)."""
     from finsight.data.download_yfinance import main as download
     from finsight.data.symbols import STARTER_UNIVERSE
     from finsight.db.import_cli import main as do_import
 
     symbols = [i.symbol for i in STARTER_UNIVERSE if i.market == market]
-    got = download(["--symbols", *symbols, "--start", "2005-01-01"])
+    # Finished days only: at an opening, Yahoo already shows a half-made bar for today.
+    end = last_finished_day(market, now or _now())
+    got = download(["--symbols", *symbols, "--start", "2005-01-01", "--end", end.isoformat()])
     if do_import(["--symbols", *symbols]) or got:
         raise RuntimeError("some symbols could not be refreshed")
 
@@ -261,8 +291,8 @@ def tick(factory: sessionmaker, now: datetime | None = None, run=run_fetch, yaho
             fetch_id = job.id if job else None
             if job:
                 job.status = "running"
-            due = job is None and is_due(s, market, now)
-        if not job and not due:
+            todo = "first" if job else plan(s, market, now)
+        if not todo:
             continue
         ok = True
         if yahoo:
@@ -273,13 +303,14 @@ def tick(factory: sessionmaker, now: datetime | None = None, run=run_fetch, yaho
                 log.exception("Yahoo update for %s failed", market)
         if not configured(market):
             with factory.begin() as s:
-                s.add(MarketFetch(market=market, requested_by="schedule", status="succeeded" if ok else "failed", finished_at=now,
+                s.add(MarketFetch(market=market, requested_by="schedule", status="succeeded" if ok else "failed",
+                                  created_at=now, finished_at=now,
                                   session_date=expected_session(market, now) if ok else None,
                                   message="Refreshed the model stocks only. The whole-market feed isn't set up." if ok
                                   else "The model stocks couldn't be refreshed."))
             done.append(market)
             continue
-        run(factory, market, fetch_id=fetch_id, now=now)
+        run(factory, market, fetch_id=fetch_id, now=now, refresh=todo == "first")
         done.append(market)
     return done
 

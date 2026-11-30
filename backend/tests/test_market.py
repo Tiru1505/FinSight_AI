@@ -5,7 +5,7 @@ import warnings
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, update
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", DeprecationWarning)
@@ -16,7 +16,7 @@ from finsight.core.security import hash_password
 from finsight.db.importer import ensure_instruments
 from finsight.db.models import ListedCompany, MarketBar, MarketFetch, MarketReview, User
 from finsight.market import service, sources
-from finsight.market.service import adjusted_closes, expected_session, is_due, run_fetch, tick
+from finsight.market.service import adjusted_closes, expected_session, last_open, next_open, plan, run_fetch, tick
 from finsight.market.sources import Day, Listing, McpClient, NseSource, Quote, SourceError, UsSource, make_quote
 from test_db import db_url, session_factory  # noqa: F401
 
@@ -182,20 +182,72 @@ def test_expected_session_waits_for_evening_and_skips_weekends():
     assert expected_session("usa", ny) == D1 and expected_session("usa", ny + timedelta(minutes=30)) == D2
 
 
+def test_runs_at_the_us_open_and_the_india_open():
+    # Monday: India opens 09:15 IST, the US at 09:30 New York (20:00 IST in winter).
+    assert last_open(ist(2026, 11, 30, 9, 15)) == ist(2026, 11, 30, 9, 15)
+    assert last_open(ist(2026, 11, 30, 19, 59)) == ist(2026, 11, 30, 9, 15)
+    assert last_open(ist(2026, 11, 30, 20)) == ist(2026, 11, 30, 20) and next_open(ist(2026, 11, 30, 20)) == ist(2026, 12, 1, 9, 15)
+    # Weekend: after Friday's US open the next run is Monday's India open.
+    assert last_open(ist(2026, 11, 29, 12)) == ist(2026, 11, 27, 20) and next_open(ist(2026, 11, 29, 12)) == ist(2026, 11, 30, 9, 15)
+    # Summer time in New York moves the US open to 19:00 IST.
+    assert last_open(ist(2027, 7, 1, 19)) == ist(2027, 7, 1, 19) and next_open(ist(2027, 7, 1, 18, 59)) == ist(2027, 7, 1, 19)
+
+
+def test_yahoo_asks_only_for_finished_days(monkeypatch):
+    from finsight.data import download_yfinance
+    from finsight.db import import_cli
+    seen = []
+    monkeypatch.setattr(download_yfinance, "main", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(import_cli, "main", lambda argv: 0)
+    us_open, india_open = ist(2026, 11, 30, 20), ist(2026, 12, 1, 9, 15)
+    for market, when in (("india", us_open), ("usa", us_open), ("india", india_open), ("usa", india_open)):
+        service.update_yahoo(market, when)
+    # At the US open India's Monday is done but the US Monday is only starting; by the India open it's done too.
+    assert [a[a.index("--end") + 1] for a in seen] == ["2026-11-30", "2026-11-29", "2026-11-30", "2026-11-30"]
+
+
+def test_newest_snapshot_wins_when_two_were_made_on_one_day(tmp_path):
+    from finsight.data.download_yfinance import latest_snapshot
+    from finsight.data.symbols import get_instrument
+    d = tmp_path / "usa" / "AAPL"
+    d.mkdir(parents=True)
+    for end in ("2026-12-02", "2026-12-01"):
+        (d / f"AAPL_1d_2005-01-01_{end}_20261202.csv").write_text("x")
+    assert "2026-12-02_20261202" in latest_snapshot(get_instrument("AAPL"), tmp_path).name
+
+
+def add(s, when, status="succeeded", market="india"):
+    s.add(MarketFetch(market=market, status=status, requested_by="schedule", created_at=when, finished_at=when))
+    s.flush()
+
+
 @pytest.mark.db
-def test_due_retry_and_no_data_backoff(session_factory):  # noqa: F811
-    now = ist(2026, 11, 30, 20)
+def test_each_opening_runs_once_and_nothing_runs_in_between(session_factory):  # noqa: F811
     with session_factory.begin() as s:
-        assert is_due(s, "india", now)
-        s.add(MarketFetch(market="india", status="failed", requested_by="schedule", finished_at=now))
-    with session_factory.begin() as s:
-        assert not is_due(s, "india", now + timedelta(minutes=30)) and is_due(s, "india", now + timedelta(minutes=61))
-        s.add(MarketFetch(market="india", status="no_new_data", requested_by="schedule", finished_at=now))
-    with session_factory.begin() as s:
-        assert not is_due(s, "india", now + timedelta(hours=3)) and is_due(s, "india", now + timedelta(hours=4))
+        s.add(MarketReview(market="india", session_date=D1, verdict="good", report={}))
+        s.flush()
+        assert plan(s, "india", ist(2026, 11, 30, 9, 15)) == "first"
+        add(s, ist(2026, 11, 30, 9, 15))
+        for hour in (9, 12, 18, 19):  # today's prices are published at 19:00, but the next run is the US open
+            assert plan(s, "india", ist(2026, 11, 30, hour, 45)) is None
+        assert plan(s, "india", ist(2026, 11, 30, 20)) == "first"
         s.add(MarketReview(market="india", session_date=D2, verdict="good", report={}))
-    with session_factory() as s:
-        assert not is_due(s, "india", now + timedelta(hours=10))
+        add(s, ist(2026, 11, 30, 20))
+        assert plan(s, "india", ist(2026, 12, 1, 9)) is None and plan(s, "india", ist(2026, 12, 1, 9, 15)) == "first"
+
+
+@pytest.mark.db
+def test_retries_hourly_and_catches_up(session_factory):  # noqa: F811
+    with session_factory.begin() as s:
+        assert plan(s, "india", ist(2026, 11, 30, 23)) == "first"  # the computer was off at 20:00
+        add(s, ist(2026, 11, 30, 23), "failed")
+        assert plan(s, "india", ist(2026, 11, 30, 23, 30)) is None and plan(s, "india", ist(2026, 12, 1, 0)) == "retry"
+        add(s, ist(2026, 12, 1, 0), "no_new_data")  # expected today's session but the source has nothing newer
+        assert plan(s, "india", ist(2026, 12, 1, 1)) == "retry"
+        add(s, ist(2026, 12, 1, 1), "no_new_data")
+        add(s, ist(2026, 12, 1, 2), "no_new_data")
+        assert plan(s, "india", ist(2026, 12, 1, 4)) is None  # a holiday: give up until the next opening
+        assert plan(s, "india", ist(2026, 12, 1, 9, 15)) == "first"
 
 
 @pytest.mark.db
@@ -203,26 +255,28 @@ def test_tick_runs_queued_requests_once_and_survives_yahoo_failure(session_facto
     with session_factory.begin() as s:
         s.add_all([MarketFetch(market="india", status="queued", requested_by="admin"),
                    MarketReview(market="india", session_date=D2, verdict="good", report={})])
+        s.execute(update(MarketFetch).values(created_at=ist(2026, 11, 30, 20, 1)))
     ran = []
 
     def yahoo(m):
         raise RuntimeError("offline")
-    run = lambda f, m, fetch_id, now: ran.append((m, fetch_id))  # noqa: E731
-    now = ist(2026, 11, 30, 20)
-    assert tick(session_factory, now, run=run, yahoo=yahoo) == ["india", "usa"] and ran[0][1] is not None
+
+    def run(f, m, fetch_id, now, refresh):
+        ran.append((m, fetch_id, refresh))
+        service._finish(f, fetch_id, status="succeeded")
+    now = ist(2026, 11, 30, 20, 2)
+    assert tick(session_factory, now, run=run, yahoo=yahoo) == ["india", "usa"] and ran[0][1] is not None and ran[0][2] is True
     assert len(ran) == 1  # no Massive key: the US run refreshes the model stocks only
     assert tick(session_factory, now, run=run, yahoo=None) == []
 
 
 @pytest.mark.db
-def test_without_a_key_us_model_stocks_refresh_once_per_session(session_factory):  # noqa: F811
-    with session_factory.begin() as s:
-        s.add(MarketReview(market="india", session_date=date(2027, 1, 1), verdict="good", report={}))
+def test_without_a_key_us_model_stocks_refresh_at_each_opening(session_factory):  # noqa: F811
     seen = []
-    t0 = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
-    for hours in (0, 5, 10, 24, 29):
-        tick(session_factory, t0 + timedelta(hours=hours), run=None, yahoo=seen.append)
-    assert seen == ["usa", "usa"]
+    for when in (ist(2026, 11, 30, 20), ist(2026, 11, 30, 23), ist(2026, 12, 1, 8), ist(2026, 12, 1, 9, 15), ist(2026, 12, 1, 15)):
+        tick(session_factory, when, run=lambda f, m, fetch_id, now, refresh: run_fetch(f, m, nse(), now=now, refresh=refresh),
+             yahoo=seen.append)
+    assert seen.count("usa") == 2 and seen.count("india") == 2
 
 
 # ---- storing and reviewing ------------------------------------------------------------------
@@ -264,12 +318,34 @@ def test_review_notices_bad_data(session_factory, kw, key, status):  # noqa: F81
 @pytest.mark.db
 def test_bad_data_is_fetched_again_but_not_forever(session_factory):  # noqa: F811
     bad = dict(missing=[f"A{i:03d}" for i in range(20)])
-    for _ in range(service.MAX_TRIES):
-        fid = run_fetch(session_factory, "india", nse(**bad))
-        with session_factory() as s:
-            assert s.get(MarketFetch, fid).status == "succeeded"
+    t = ist(2026, 11, 30, 20)
     with session_factory() as s:
-        assert s.get(MarketFetch, run_fetch(session_factory, "india", nse(**bad))).status == "no_new_data"
+        assert plan(s, "india", t) == "first"
+    for k in range(service.MAX_TRIES):
+        run_fetch(session_factory, "india", nse(**bad), now=t + timedelta(hours=k))
+        with session_factory.begin() as s:
+            s.execute(update(MarketFetch).values(finished_at=MarketFetch.created_at))
+        with session_factory() as s:
+            assert plan(s, "india", t + timedelta(hours=k, minutes=61)) == ("retry" if k < service.MAX_TRIES - 1 else None)
+
+
+@pytest.mark.db
+def test_the_second_opening_picks_up_corrections(session_factory):  # noqa: F811
+    run_fetch(session_factory, "india", nse())
+    src = nse()
+    inner = src.eod.tools["get_bulk_quote"]
+
+    def quotes(symbols):
+        out = inner(symbols)
+        for q in out["quotes"]:
+            if q["symbol"] == "A002":
+                q.update(close=102.5)
+        return out
+    src.eod.tools["get_bulk_quote"] = quotes
+    fid = run_fetch(session_factory, "india", src, refresh=True)
+    with session_factory() as s:
+        f = s.get(MarketFetch, fid)
+        assert (f.status, f.inserted, f.updated) == ("succeeded", 0, 1)
 
 
 @pytest.mark.db
@@ -499,6 +575,7 @@ def test_local_mode_sends_its_own_list(c, monkeypatch):
 def test_admin_status_and_fetch_request(c):
     login(c, "admin@test.local")
     st = {m["market"]: m for m in c.get("/api/v1/market/status").json()["markets"]}
+    assert c.get("/api/v1/market/status").json()["next_run"]
     assert st["india"]["companies"] == 120 and st["india"]["runs"][0]["status"] == "succeeded" and st["usa"]["configured"] is False
     assert c.post("/api/v1/market/fetch", json={"market": "india"}).status_code == 202
     assert c.post("/api/v1/market/fetch", json={"market": "india"}).json()["error"]["code"] == "already_running"

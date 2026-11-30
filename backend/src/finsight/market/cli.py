@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     factory = make_session_factory(make_engine())
 
     if args.cmd == "fetch":
-        fid = run_fetch(factory, args.market, requested_by="terminal")
+        fid = run_fetch(factory, args.market, requested_by="terminal", refresh=True)
         with factory() as s:
             f = s.get(MarketFetch, fid)
             print(f"{f.status} {f.session_date or ''} listed={f.listed} received={f.received} {f.message or ''}")

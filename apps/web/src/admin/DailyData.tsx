@@ -29,7 +29,6 @@ function MarketCard({ m, onChange }: { m: MarketStatus; onChange: () => void }) 
           <div><dt>Newest stored day</dt><dd>{m.latest_session ? formatSession(m.latest_session) : "None yet"} <span className={`pill ${current ? "pill-active" : "pill-waiting"}`}>{current ? "Up to date" : "Waiting for new data"}</span></dd></div>
           <div><dt>Companies and funds</dt><dd>{m.companies.toLocaleString()}</dd></div>
           <div><dt>With full names</dt><dd>{m.named.toLocaleString()}</dd></div>
-          <div><dt>Runs automatically</dt><dd>{m.market === "india" ? "After 7:00 pm India time, Monday to Friday" : "After 12:30 am New York time"}</dd></div>
         </dl>)}
       {error && <p className="bad-text" role="alert">{error}</p>}
       {m.runs.length > 0 && <div className="table-wrap"><table className="metrics plain people">
@@ -46,7 +45,8 @@ export function DailyData() {
   const [tick, setTick] = useState(0);
   const [data, setData] = useState<MarketStatus[] | null>(null);
   const [state, reload] = useApi((s) => api.marketStatus(s), [tick]);
-  useEffect(() => { if (state.status === "success") setData(state.data.markets); }, [state]);
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => { if (state.status === "success") { setData(state.data.markets); setNext(state.data.next_run); } }, [state]);
   const active = data?.some((m) => m.runs.some((r) => r.status === "queued" || r.status === "running"));
   useEffect(() => {
     if (!active) return;
@@ -56,7 +56,9 @@ export function DailyData() {
   if (state.status === "error" && !data) return <ErrorState error={state.error} onRetry={reload} />;
   if (!data) return <Loading label="Loading daily data…" />;
   return <>
-    <p className="muted">The worker fetches each market once a day, checks it, and tries again every hour if something goes wrong. If this computer was off, it catches up when the worker starts.</p>
+    <p className="muted">The worker fetches and checks the data when the <strong>US market opens</strong> (9:30 am New York) and again when the <strong>India market opens</strong> (9:15 am India),
+      Monday to Friday. It tries again every hour if something goes wrong, and catches up if this computer was off. Markets have only opening trades at that moment, so each run stores the latest finished day.
+      {next && <> Next run: <strong>{new Date(next).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</strong> your time.</>}</p>
     {data.map((m) => <MarketCard key={m.market} m={m} onChange={() => setTick((n) => n + 1)} />)}
   </>;
 }
