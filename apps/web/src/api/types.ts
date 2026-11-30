@@ -298,7 +298,73 @@ export interface ResearchDocument {
   flags: string[];
 }
 
+export interface Mover {
+  symbol: string;
+  name: string;
+  close: number;
+  change_pct: number | null;
+  turnover: number;
+  times?: number;
+}
+
+export interface MarketReview {
+  market: Market;
+  session_date: ISODate;
+  expected_session: ISODate;
+  created_at: ISODateTime;
+  verdict: "good" | "check" | "bad";
+  sentence: string;
+  counts: { listed: number; traded: number; up: number; down: number; flat: number };
+  gainers: Mover[];
+  losers: Mover[];
+  active: Mover[];
+  unusual_volume: Mover[];
+  checks: { key: string; label: string; status: "ok" | "warn" | "bad"; detail: string; examples: string[] }[];
+}
+
+export interface CompanyRow {
+  symbol: string;
+  ticker: string;
+  name: string;
+  segment: "main" | "sme" | "fund";
+  market: Market;
+  currency: string;
+  price: number | null;
+  change_pct: number | null;
+  volume: number | null;
+  turnover: number | null;
+}
+
+export interface CompanyDetail {
+  company: StockOverview;
+  note: string | null;
+  active: boolean;
+  source: string;
+  actions: { date: ISODate; type: string; text: string; factor: number }[];
+  bars: { session_date: ISODate; close: number }[];
+}
+
+export interface MarketStatus {
+  market: Market;
+  configured: boolean;
+  latest_session: ISODate | null;
+  expected_session: ISODate;
+  companies: number;
+  named: number;
+  runs: {
+    id: number;
+    status: "queued" | "running" | "succeeded" | "no_new_data" | "failed";
+    requested_by: string;
+    created_at: ISODateTime;
+    finished_at: ISODateTime | null;
+    session_date: ISODate | null;
+    received: number | null;
+    message: string | null;
+  }[];
+}
+
 export interface StockOverview {
+  source: "models" | "market";
   symbol: string;
   name: string;
   market: Market;

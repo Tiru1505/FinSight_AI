@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -96,12 +97,17 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--once", action="store_true")
     p.add_argument("--poll", type=float, default=2.0)
+    p.add_argument("--no-market", action="store_true", help="don't run the daily market fetch")
     p.add_argument("--database-url")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     from finsight.db.session import make_engine, make_session_factory
     factory = make_session_factory(make_engine(args.database_url))
     log.info("worker started; polling every %.1fs", args.poll)
+    if not args.once and not args.no_market:
+        # Its own thread, so a long training job can't delay the daily market fetch.
+        from finsight.market.service import run_forever
+        threading.Thread(target=run_forever, args=(factory,), name="market", daemon=True).start()
     try:
         run(factory, once=args.once, poll_seconds=args.poll)
     except KeyboardInterrupt:

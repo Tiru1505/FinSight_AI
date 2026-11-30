@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (BigInteger, CheckConstraint, Date, DateTime, Double, ForeignKey,
-                        Integer, MetaData, String, UniqueConstraint, func, true)
+                        Integer, MetaData, String, UniqueConstraint, func, text, true)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -328,6 +328,87 @@ class WatchlistItem(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="CASCADE"), primary_key=True)
     position: Mapped[int] = mapped_column(Integer)
+
+
+class WatchlistCompany(Base):
+    """One whole-market company in a person's list (position is shared with WatchlistItem)."""
+
+    __tablename__ = "watchlist_companies"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("listed_companies.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class ListedCompany(Base):
+    """Every company listed on a market. Not used for model training (see finsight.market)."""
+
+    __tablename__ = "listed_companies"
+    __table_args__ = (UniqueConstraint("market", "symbol", name="uq_listed_companies_market_symbol"),
+                      CheckConstraint("market IN ('india', 'usa')", name="market_valid"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str | None] = mapped_column(String(256))
+    segment: Mapped[str] = mapped_column(String(16))  # main | sme | fund
+    is_active: Mapped[bool] = mapped_column()
+    first_seen: Mapped[date] = mapped_column(Date)
+    last_seen: Mapped[date] = mapped_column(Date)
+    history_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actions: Mapped[list] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
+
+
+class MarketBar(Base):
+    """One company, one session, as the exchange or licensed source reported it (unadjusted for India)."""
+
+    __tablename__ = "market_bars"
+    __table_args__ = (CheckConstraint("close > 0", name="close_positive"),
+                      CheckConstraint("volume >= 0", name="volume_nonnegative"))
+
+    company_id: Mapped[int] = mapped_column(ForeignKey("listed_companies.id", ondelete="CASCADE"), primary_key=True)
+    session_date: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    open: Mapped[float | None] = mapped_column(Double)
+    high: Mapped[float | None] = mapped_column(Double)
+    low: Mapped[float | None] = mapped_column(Double)
+    close: Mapped[float] = mapped_column(Double)
+    prev_close: Mapped[float | None] = mapped_column(Double)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    source: Mapped[str] = mapped_column(String(32))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketFetch(Base):
+    """One attempt to fetch a market's latest session."""
+
+    __tablename__ = "market_fetches"
+    __table_args__ = (CheckConstraint("status IN ('queued', 'running', 'succeeded', 'no_new_data', 'failed')",
+                                      name="status_valid"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market: Mapped[str] = mapped_column(String(16), index=True)
+    status: Mapped[str] = mapped_column(String(16))
+    requested_by: Mapped[str] = mapped_column(String(16))  # schedule | admin | terminal
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    session_date: Mapped[date | None] = mapped_column(Date)
+    listed: Mapped[int | None] = mapped_column(Integer)
+    received: Mapped[int | None] = mapped_column(Integer)
+    inserted: Mapped[int | None] = mapped_column(Integer)
+    updated: Mapped[int | None] = mapped_column(Integer)
+    message: Mapped[str | None] = mapped_column(String(1000))
+
+
+class MarketReview(Base):
+    """The automatic review of one market's session."""
+
+    __tablename__ = "market_reviews"
+
+    market: Mapped[str] = mapped_column(String(16), primary_key=True)
+    session_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    verdict: Mapped[str] = mapped_column(String(8))  # good | check | bad
+    report: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ForecastPrediction(Base):

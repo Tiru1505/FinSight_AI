@@ -11,14 +11,16 @@ import { ProvenancePanel } from "../components/ProvenancePanel";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { formatDateTimeUtc, formatSession, monthsBefore } from "../format";
 import { Link } from "../router";
+import { DailyData } from "./DailyData";
 
 const SECTIONS = [
   { id: "", label: "Overview", help: "Is everything healthy?" },
   { id: "people", label: "People", help: "Approve accounts and set who is an admin." },
+  { id: "daily", label: "Daily data", help: "Every listed company, fetched and checked automatically each day." },
   { id: "models", label: "Models", help: "Run and compare the prediction models." },
   { id: "backtests", label: "Backtests", help: "Test trading rules on past data." },
   { id: "documents", label: "Documents", help: "Add reports the assistant can read." },
-  { id: "data", label: "Data", help: "Where prices come from and how fresh they are." },
+  { id: "data", label: "Model data", help: "Where the prices behind the models come from and how fresh they are." },
 ] as const;
 
 function Stat({ label, value, to, alert }: { label: string; value: ReactNode; to?: string; alert?: boolean }) {
@@ -131,16 +133,17 @@ function DataSection({ stock }: { stock: StockOverview }) {
 }
 
 function ForStock({ render }: { render: (s: StockOverview) => ReactNode }) {
-  const [state, reload] = useApi((s) => api.overview(s), []);
+  const [state, reload] = useApi((s) => api.overview([], s), []);
   const [symbol, setSymbol] = useState<string | null>(null);
   if (state.status === "loading") return <Loading label="Loading stocks…" />;
   if (state.status === "error") return <ErrorState error={state.error} onRetry={reload} />;
-  const stock = state.data.items.find((s) => s.symbol === symbol) ?? state.data.items[0];
+  const items = state.data.items.filter((s) => s.source === "models");
+  const stock = items.find((s) => s.symbol === symbol) ?? items[0];
   if (!stock) return <EmptyState title="No stocks configured">Import market data first.</EmptyState>;
   return <>
     <label className="stock-select">Stock
       <select className="field" value={stock.symbol} onChange={(e) => setSymbol(e.target.value)}>
-        {state.data.items.map((s) => <option key={s.symbol} value={s.symbol}>{s.name} ({s.symbol})</option>)}
+        {items.map((s) => <option key={s.symbol} value={s.symbol}>{s.name} ({s.symbol})</option>)}
       </select></label>
     <div key={stock.symbol} className="tab-panel">{render(stock)}</div>
   </>;
@@ -160,6 +163,7 @@ export function AdminApp({ section }: { section: string }) {
           <div><h1>{current.label}</h1><p className="muted">{current.help}</p></div>
           {current.id === "" && <Overview />}
           {current.id === "people" && <People />}
+          {current.id === "daily" && <DailyData />}
           {current.id === "models" && <ForStock key="m" render={(s) => <ForecastPanel symbol={s.symbol} />} />}
           {current.id === "backtests" && <ForStock key="b" render={(s) => <BacktestPanel symbol={s.symbol} />} />}
           {current.id === "documents" && <ForStock key="d" render={(s) => <AssistantPanel symbol={s.symbol} name={s.name} />} />}

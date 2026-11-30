@@ -607,3 +607,17 @@ same period* and calibration error are compared.)
   thumb for wording, not a rating.
 - **Stock lists:** `watchlist_items` (migration 0008), one list per person over the stocks already loaded.
   In local mode there is no account, so the list stays in the browser.
+
+## D28: Whole-market daily data (Phase 12)
+
+- **Sources chosen on permission first.** Scraping NSE's site is against its terms and bulk Yahoo requests for
+  thousands of symbols are unofficial. NSE's own MCP feed is official and free, so India uses it. Massive's free
+  plan covers every US stock in one call, but its individual terms forbid showing data to others, so US is admin-only.
+- **Separate tables** (`listed_companies`, `market_bars`, `market_fetches`, `market_reviews`; migration 0009), because
+  NSE forbids AI training on its data. A test fails if model code references them.
+- **History when opened**, not a 15,000-request backfill: one company at a time, at most 60 loads an hour.
+- **Scheduler in the worker** (a thread, Postgres advisory lock per market) rather than an OS task: same on Windows and
+  Docker, and it catches up after downtime.
+- **First real run (2026-11-30):** 3,542 listings, 3,428 prices, about a minute. The first attempt showed TECHM -48%
+  and INTERARCH -80%: NSE's previous close is unadjusted on bonus and split days. Sharp movers are now checked against
+  corporate actions. It also showed that about 190 "stocks" were INAV codes, now left out.

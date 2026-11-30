@@ -54,3 +54,12 @@ export function signedPct(value: number, digits = 1): string {
 export function daysSince(iso: string | null): number | null {
   return iso ? Math.floor((Date.now() - Date.parse(`${iso}T00:00:00Z`)) / 86_400_000) : null;
 }
+
+/** Large amounts in the units people use: crore and lakh for rupees, M and B for dollars. */
+export function formatTurnover(value: number, currency: string): string {
+  if (currency === "INR") {
+    return value >= 1e7 ? `\u20b9${(value / 1e7).toLocaleString("en-IN", { maximumFractionDigits: value >= 1e8 ? 0 : 1 })} crore`
+      : `\u20b9${(value / 1e5).toLocaleString("en-IN", { maximumFractionDigits: 1 })} lakh`;
+  }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(value);
+}

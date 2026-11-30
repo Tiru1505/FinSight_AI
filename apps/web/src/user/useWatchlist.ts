@@ -10,6 +10,9 @@ function readLocal(): string[] {
   } catch { return []; }
 }
 
+/** Companies remembered in this browser; the server uses them only in local mode. */
+export const localCompanies = () => readLocal().filter((s) => /^(IN|US):/.test(s)).slice(0, 50);
+
 /** The person's own stock list: saved to their account, or in this browser in local mode. */
 export function useWatchlist() {
   const [symbols, setSymbols] = useState<string[] | null>(null);

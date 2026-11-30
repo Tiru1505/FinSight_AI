@@ -24,7 +24,7 @@ def _no_external_ai(monkeypatch):
     monkeypatch.setenv("FINSIGHT_AUTH", "disabled")
     monkeypatch.delenv("FINSIGHT_API_KEY", raising=False)
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FINSIGHT_ADMIN_EMAILS", "FINSIGHT_PUBLIC_URL",
-                 "FINSIGHT_GOOGLE_SIGNUP"):
+                 "FINSIGHT_GOOGLE_SIGNUP", "MASSIVE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("FINSIGHT_API_DOCS", raising=False)  # the production image sets it to false
     monkeypatch.delenv("FINSIGHT_COOKIE_SECURE", raising=False)

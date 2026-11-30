@@ -29,6 +29,7 @@ from finsight.api.v1.assistant import router as assistant_router
 from finsight.api.v1.auth import router as auth_router
 from finsight.api.v1.backtests import router as backtests_router
 from finsight.api.v1.forecasts import router as forecasts_router
+from finsight.api.v1.market import router as market_router
 from finsight.api.v1.replays import router as replays_router
 from finsight.api.v1.routes import router as v1_router
 from finsight.api.v1.schemas import Health, Ready
@@ -142,6 +143,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(account_router)
     app.include_router(admin_router)
+    app.include_router(market_router)
     return app
 
 

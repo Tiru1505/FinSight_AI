@@ -1,5 +1,5 @@
 import type {
-  AdminOverview, AdminUser, AssistantResult, AssistantStatus, BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail,
+  AdminOverview, AdminUser, AssistantResult, CompanyDetail, CompanyRow, MarketReview, MarketStatus, AssistantStatus, BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail,
   ForecastRunList, InstrumentList, Market, MarketData, ModelName, Ready, ResearchDocument, Segment,
   StockOverview,
 } from "./types";
@@ -77,7 +77,26 @@ export const api = {
 
   logout: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", undefined, [], { method: "POST" }),
 
-  overview: (signal?: AbortSignal) => request<{ items: StockOverview[] }>("/api/v1/overview", signal),
+  overview: (local: string[] = [], signal?: AbortSignal) =>
+    request<{ items: StockOverview[] }>(`/api/v1/overview${local.length ? `?local=${local.map(encodeURIComponent).join(",")}` : ""}`, signal),
+
+  marketReview: (market: Market, signal?: AbortSignal) =>
+    request<MarketReview | null>(`/api/v1/market/review?market=${market}`, signal),
+
+  companies: (o: { market: Market; q?: string; sort?: string; page?: number; size?: number }, signal?: AbortSignal) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return request<{ items: CompanyRow[]; total: number; page: number; size: number; session_date: string | null }>(
+      `/api/v1/market/companies?${q}`, signal);
+  },
+
+  company: (key: string, signal?: AbortSignal) =>
+    request<CompanyDetail>(`/api/v1/market/company?key=${encodeURIComponent(key)}`, signal),
+
+  marketStatus: (signal?: AbortSignal) => request<{ markets: MarketStatus[] }>("/api/v1/market/status", signal),
+
+  fetchMarket: (market: Market) =>
+    request<{ id: number }>("/api/v1/market/fetch", undefined, [], { method: "POST", body: { market } }),
 
   watchlist: (signal?: AbortSignal) =>
     request<{ symbols: string[]; saved_to_account: boolean }>("/api/v1/watchlist", signal),

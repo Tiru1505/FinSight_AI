@@ -21,7 +21,8 @@ Forecasts are research estimates with uncertainty, never promises.
 | 8 | PPO reinforcement-learning agent | done |
 | 9 | Research assistant (Gemini + ChromaDB RAG) | done |
 | 10 | Sign-in and roles, metrics, backups, production Docker, CI, deployment guide | done |
-| 11 | Google sign-in, separate user and admin dashboards, personal stock lists | **done** |
+| 11 | Google sign-in, separate user and admin dashboards, personal stock lists | done |
+| 12 | Every listed company, fetched and reviewed automatically each day | **done** |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -336,6 +337,25 @@ dashboard then shows "Local mode".
 - **`/admin` for admins:** Overview (system health), People (approve accounts, set roles), Models,
   Backtests, Documents and Data. The detailed tables live here. The API enforces admin access too.
 - **Google sign-in:** optional; see [docs/google-sign-in.md](docs/google-sign-in.md).
+
+## Every listed company, every day (Phase 12)
+
+`finsight-worker` fetches each market once a day, checks the data and writes a plain review. It retries
+hourly after a problem, waits out holidays, and catches up after the computer was off. The worker and
+Docker must be running.
+
+- **India:** NSE's official free feed, after 7:00 pm India time. No key needed.
+- **US:** your own free Massive key in `MASSIVE_API_KEY`, after 12:30 am New York time. Admins only.
+- **Pages:** *Market today* (rises, falls, most traded, search) for everyone; *Admin → Daily data* for runs.
+- **Any company** can be opened and added to My stocks. A year of prices loads the first time it's opened.
+
+```bash
+.venv/Scripts/finsight-market status
+.venv/Scripts/finsight-market fetch --market india
+.venv/Scripts/finsight-market names india EQUITY_L.csv   # company names, from NSE's list you download yourself
+```
+
+Sources, rules and checks: [docs/market-data.md](docs/market-data.md).
 
 ## Tests
 
