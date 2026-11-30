@@ -22,6 +22,8 @@ dependencies = [
     "xgboost==3.4.1",
     "torch==2.15.0",
     "google-genai==3.3.0",
+    "google-auth==2.63.1",
+    "requests==2.34.2",
     "chromadb-client==1.5.9",
     "pypdf==7.0.1",
     "python-multipart==0.0.33",

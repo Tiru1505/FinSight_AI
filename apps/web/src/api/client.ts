@@ -1,6 +1,7 @@
 import type {
-  AssistantResult, AssistantStatus, BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail,
+  AdminOverview, AdminUser, AssistantResult, AssistantStatus, BacktestDetail, BacktestList, ErrorBody, ForecastJob, ForecastRunDetail,
   ForecastRunList, InstrumentList, Market, MarketData, ModelName, Ready, ResearchDocument, Segment,
+  StockOverview,
 } from "./types";
 
 /** An API failure with the backend's error code, or a network/parse failure. */
@@ -22,7 +23,7 @@ function isErrorBody(x: unknown): x is ErrorBody {
 }
 
 async function request<T>(path: string, signal?: AbortSignal, okStatuses: number[] = [],
-  init: { method?: "GET" | "POST" | "DELETE"; body?: unknown } = {}): Promise<T> {
+  init: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown } = {}): Promise<T> {
   let res: Response;
   const isForm = init.body instanceof FormData;  // multipart: let the browser set the boundary
   try {
@@ -60,7 +61,8 @@ async function request<T>(path: string, signal?: AbortSignal, okStatuses: number
 
 export interface Me {
   auth: "required" | "disabled";
-  user: { email: string; role: "admin" | "viewer"; kind: string } | null;
+  google_url: string | null;
+  user: { email: string; name: string | null; role: "admin" | "viewer"; kind: string } | null;
 }
 
 export const api = {
@@ -74,6 +76,22 @@ export const api = {
     }),
 
   logout: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", undefined, [], { method: "POST" }),
+
+  overview: (signal?: AbortSignal) => request<{ items: StockOverview[] }>("/api/v1/overview", signal),
+
+  watchlist: (signal?: AbortSignal) =>
+    request<{ symbols: string[]; saved_to_account: boolean }>("/api/v1/watchlist", signal),
+
+  saveWatchlist: (symbols: string[]) =>
+    request<{ symbols: string[] }>("/api/v1/watchlist", undefined, [], { method: "PUT", body: { symbols } }),
+
+  adminOverview: (signal?: AbortSignal) => request<AdminOverview>("/api/v1/admin/overview", signal),
+
+  adminUsers: (signal?: AbortSignal) =>
+    request<{ items: AdminUser[]; signup: "approval" | "open" | "closed"; google_enabled: boolean }>("/api/v1/admin/users", signal),
+
+  updateUser: (id: number, patch: { status?: "active" | "disabled"; role?: "admin" | "viewer" }) =>
+    request<AdminUser>(`/api/v1/admin/users/${id}`, undefined, [], { method: "PATCH", body: patch }),
 
   instruments: (market?: Market, signal?: AbortSignal) =>
     request<InstrumentList>(`/api/v1/instruments${market ? `?market=${market}` : ""}`, signal),

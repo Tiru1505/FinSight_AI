@@ -10,14 +10,16 @@ function cssVar(name: string): string {
 }
 
 /** Strategy vs buy-and-hold equity, both rebased to 100, with drawdown (%) in a second pane. */
-export function EquityChart({ strategy, benchmark, label }:
-  { strategy: BacktestPoint[]; benchmark: BacktestPoint[] | null; label: string }) {
+export function EquityChart({ strategy, benchmark, label, names = ["strategy", "buy & hold"] }:
+  { strategy: BacktestPoint[]; benchmark: BacktestPoint[] | null; label: string; names?: [string, string] }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
   useEffect(() => {
     const chart = createChart(ref.current!, {
       autoSize: true,
+      handleScroll: { mouseWheel: false, vertTouchDrag: false },
+      handleScale: { mouseWheel: false },
       layout: { background: { type: ColorType.Solid, color: cssVar("--surface") },
         textColor: cssVar("--text-muted"), fontFamily: cssVar("--font-sans") },
       grid: { vertLines: { color: cssVar("--grid") }, horzLines: { color: cssVar("--grid") } },
@@ -39,12 +41,12 @@ export function EquityChart({ strategy, benchmark, label }:
     const series: ISeriesApi<"Line">[] = [];
     if (benchmark?.length) {
       const b = chart.addSeries(LineSeries, { color: cssVar("--series-actual"), lineWidth: 1, lineStyle: LineStyle.Dashed,
-        priceLineVisible: false, lastValueVisible: false, title: "buy & hold" }, 0);
+        priceLineVisible: false, lastValueVisible: false, title: names[1] }, 0);
       b.setData(rebase(benchmark));
       series.push(b);
     }
     const s = chart.addSeries(LineSeries, { color: cssVar("--accent"), lineWidth: 2, priceLineVisible: false,
-      title: "strategy" }, 0);
+      title: names[0] }, 0);
     s.setData(rebase(strategy));
     series.push(s);
     const dd = chart.addSeries(LineSeries, { color: cssVar("--down"), lineWidth: 1, priceLineVisible: false,
@@ -57,7 +59,7 @@ export function EquityChart({ strategy, benchmark, label }:
       if (chartRef.current !== chart) return;
       for (const x of series) chart.removeSeries(x);
     };
-  }, [strategy, benchmark]);
+  }, [strategy, benchmark, names[0], names[1]]);
 
   return <div ref={ref} className="chart chart-equity" role="img" aria-label={label} />;
 }

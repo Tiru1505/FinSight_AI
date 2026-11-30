@@ -37,6 +37,7 @@ class Principal:
     email: str
     role: str  # admin | viewer
     kind: str  # session | api_key | local
+    name: str | None = None
 
 
 def auth_mode() -> str:
@@ -96,7 +97,7 @@ def current_principal(request: Request, session: Session = Depends(get_session),
     if row is None or row[0].expires_at <= now or not row[1].is_active:
         raise ApiError(401, "unauthorized", "Your session has expired. Please sign in again.")
     _check_origin(request)
-    return Principal(row[1].id, row[1].email, row[1].role, "session")
+    return Principal(row[1].id, row[1].email, row[1].role, "session", row[1].display_name)
 
 
 def require_viewer(principal: Principal = Depends(current_principal)) -> Principal:

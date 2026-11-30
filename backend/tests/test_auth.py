@@ -59,7 +59,7 @@ def test_everything_needs_sign_in_except_health(app_client):
     assert c.get("/health").status_code == 200
     r = c.get("/api/v1/instruments")
     assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized"
-    assert c.get("/api/v1/auth/me").json() == {"auth": "required", "user": None}
+    assert c.get("/api/v1/auth/me").json() == {"auth": "required", "google_url": None, "user": None}
 
 
 def test_login_sets_secure_cookie_and_me_works(app_client):

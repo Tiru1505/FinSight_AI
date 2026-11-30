@@ -8,12 +8,12 @@ import { ErrorState, Loading } from "./States";
 
 const KIND: Record<string, { label: string; cls: string; title: string }> = {
   document: { label: "Document", cls: "kind-doc", title: "Stated in an ingested document" },
-  app_data: { label: "App data", cls: "kind-data", title: "From FinSight's own stored prices, forecasts or backtests" },
+  app_data: { label: "FinSight data", cls: "kind-data", title: "From FinSight's own stored prices, forecasts or backtests" },
   general: { label: "General", cls: "kind-general", title: "General explanation, not a sourced fact" },
   unsupported: { label: "Unsupported", cls: "kind-bad", title: "No valid citation: treat with caution" },
 };
 
-function Answer({ r }: { r: AssistantResult }) {
+function Answer({ r, simple }: { r: AssistantResult; simple: boolean }) {
   return (
     <div className="answer">
       <p className="answer-summary">{r.answer.summary}</p>
@@ -36,8 +36,8 @@ function Answer({ r }: { r: AssistantResult }) {
       {(r.warnings.length > 0 || r.answer.caveats.length > 0) && (
         <ul className="warn-list small">{[...r.warnings, ...r.answer.caveats].map((w) => <li key={w}>{w}</li>)}</ul>
       )}
-      <details open={r.sources.length > 0}>
-        <summary>Sources ({r.sources.length} passages, {r.app_data.length} app-data facts)</summary>
+      <details open={!simple && r.sources.length > 0}>
+        <summary>{simple ? `Where this came from (${r.sources.length + r.app_data.length})` : `Sources (${r.sources.length} passages, ${r.app_data.length} app-data facts)`}</summary>
         <ol className="sources">
           {r.sources.map((s) => (
             <li key={s.label} id={`src-${r.id}-${s.label}`} className={s.cited ? "cited" : ""}>
@@ -55,8 +55,8 @@ function Answer({ r }: { r: AssistantResult }) {
           ))}
         </ol>
       </details>
-      <p className="muted small">{r.provider === "mock" ? "Offline mock answer" : `${r.model}`} · embeddings {r.embedding_model} ·
-        {` ${Math.round(r.latency_ms)} ms · `}{r.disclaimer}</p>
+      {simple ? <p className="muted small">{r.disclaimer}</p> : <p className="muted small">{r.provider === "mock" ? "Offline mock answer" : `${r.model}`} · embeddings {r.embedding_model} ·
+        {` ${Math.round(r.latency_ms)} ms · `}{r.disclaimer}</p>}
     </div>
   );
 }
@@ -119,19 +119,21 @@ function Documents({ symbol }: { symbol: string }) {
   );
 }
 
-export function AssistantPanel({ symbol }: { symbol: string }) {
+/** `simple` is the everyday version: no provider details and no document management. */
+export function AssistantPanel({ symbol, name, simple = false }: { symbol: string; name: string; simple?: boolean }) {
   const [status] = useApi((s) => api.assistantStatus(s), []);
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AssistantResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  const ask = async () => {
-    if (!question.trim()) return;
+  const ask = async (text = question) => {
+    if (!text.trim() || busy) return;
+    setQuestion(text);
     setBusy(true);
     setError(null);
     try {
-      setResult(await api.ask(question, [symbol]));
+      setResult(await api.ask(text, [symbol]));
     } catch (e) {
       setError(e as ApiError);
     } finally {
@@ -143,29 +145,34 @@ export function AssistantPanel({ symbol }: { symbol: string }) {
   return (
     <section className="card assistant" aria-labelledby="as-title">
       <div className="card-head">
-        <h2 id="as-title">Research assistant <span className="tag">cited answers</span></h2>
-        {st && <span className="muted small">{st.provider === "gemini" ? `Gemini · ${st.model}` :
+        <h2 id="as-title">{simple ? `Ask about ${name}` : "Research assistant"}</h2>
+        {st && !simple && <span className="muted small">{st.provider === "gemini" ? `Gemini · ${st.model}` :
           st.provider === "mock" ? "Offline mode" : "Unavailable"} · {st.documents} document(s)</span>}
       </div>
-      {st && st.provider === "mock" && (
+      {simple && <p className="muted">Answers use FinSight's own data and the reports added by an admin, and show where each point came from.</p>}
+      {simple && st?.provider === "mock" && <p className="notice">Basic mode: answers are short quotes rather than full explanations.</p>}
+      {st && !simple && st.provider === "mock" && (
         <p className="small warn-note" role="note">
           Offline mode: no Gemini API key is set, so answers are extractive quotes from your documents and search is
           keyword-based. Add <code>GEMINI_API_KEY</code> to <code>.env</code> and restart the API for full answers.
         </p>
       )}
-      {st && st.vector_store !== "ok" && <p className="small bad-text" role="alert">{st.vector_store}</p>}
+      {st && st.vector_store !== "ok" && <p className="small bad-text" role="alert">{simple ? "The assistant is unavailable right now." : st.vector_store}</p>}
       <form className="ask-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-        <label className="sr-only" htmlFor="ask-input">Question</label>
+        <label className="sr-only" htmlFor="ask-input">Your question</label>
         <textarea id="ask-input" value={question} maxLength={1000} rows={2} required
-          placeholder={`Ask about ${symbol}, e.g. "What did the latest results say about guidance?"`}
+          placeholder={`Type a question about ${name}`}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void ask(); } }} />
         <button className="btn btn-small" type="submit" disabled={busy || !question.trim()}>{busy ? "Thinking…" : "Ask"}</button>
       </form>
-      {busy && <Loading label="Retrieving sources and writing a cited answer…" />}
+      {simple && !result && !busy && <div className="chips">
+        {[`How has ${name} done recently?`, `How risky has ${name} been?`, `Can ${name} be predicted?`].map((q) =>
+          <button key={q} className="chip" onClick={() => void ask(q)}>{q}</button>)}</div>}
+      {busy && <Loading label="Looking through the sources…" />}
       {error && <ErrorState error={error} title="The assistant could not answer" />}
-      {result && !busy && <Answer r={result} />}
-      <Documents symbol={symbol} />
+      {result && !busy && <Answer r={result} simple={simple} />}
+      {!simple && <Documents symbol={symbol} />}
     </section>
   );
 }

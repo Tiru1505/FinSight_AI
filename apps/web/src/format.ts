@@ -37,3 +37,20 @@ export function pctChange(from: number | null | undefined, to: number | null | u
   if (from == null || to == null || from === 0) return null;
   return (to / from - 1) * 100;
 }
+
+/** Whole amounts, e.g. "\u20b910,000" or "$10,000". */
+export function formatMoney(value: number, currency: string): string {
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+    style: "currency", currency, maximumFractionDigits: 0,
+  }).format(value);
+}
+
+export function signedPct(value: number, digits = 1): string {
+  const s = Math.abs(value).toFixed(digits);
+  return `${Number(s) === 0 ? "" : value > 0 ? "+" : "\u2212"}${s}%`;
+}
+
+/** Calendar days between a YYYY-MM-DD date and today. */
+export function daysSince(iso: string | null): number | null {
+  return iso ? Math.floor((Date.now() - Date.parse(`${iso}T00:00:00Z`)) / 86_400_000) : null;
+}

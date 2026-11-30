@@ -20,7 +20,8 @@ Forecasts are research estimates with uncertainty, never promises.
 | 7b | Forecast replay (hindcast) | done |
 | 8 | PPO reinforcement-learning agent | done |
 | 9 | Research assistant (Gemini + ChromaDB RAG) | done |
-| 10 | Sign-in and roles, metrics, backups, production Docker, CI, deployment guide | **done** |
+| 10 | Sign-in and roles, metrics, backups, production Docker, CI, deployment guide | done |
+| 11 | Google sign-in, separate user and admin dashboards, personal stock lists | **done** |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -327,6 +328,14 @@ dashboard then shows "Local mode".
 | `FINSIGHT_COOKIE_SECURE` | `false` | `true` behind HTTPS (forced in production) |
 | `FINSIGHT_API_DOCS` | `true` | `/docs` and `/openapi.json` (off in production) |
 | `FINSIGHT_API_KEY` | unset | Optional admin service key, sent as `X-API-Key` |
+
+## Two dashboards (Phase 11)
+
+- **`/` for everyone:** pick your own stocks, kept in a list you can hide. Each stock has four tabs in plain
+  words: Overview, Can it be predicted?, What if I invested?, and Ask a question.
+- **`/admin` for admins:** Overview (system health), People (approve accounts, set roles), Models,
+  Backtests, Documents and Data. The detailed tables live here. The API enforces admin access too.
+- **Google sign-in:** optional; see [docs/google-sign-in.md](docs/google-sign-in.md).
 
 ## Tests
 

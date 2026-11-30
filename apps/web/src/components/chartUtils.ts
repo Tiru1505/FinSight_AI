@@ -10,7 +10,8 @@ export function refitWhenShown(chart: IChartApi, el: HTMLElement): () => void {
   let lastWidth = el.getBoundingClientRect().width;
   const ro = new ResizeObserver(([entry]) => {
     const width = entry?.contentRect.width ?? 0;
-    if (lastWidth < 10 && width >= 10) {
+    // Also after a big change, e.g. the stock list was opened or closed.
+    if (width >= 10 && (lastWidth < 10 || Math.abs(width - lastWidth) > 60)) {
       requestAnimationFrame(() => chart.timeScale().fitContent());
     }
     lastWidth = width;

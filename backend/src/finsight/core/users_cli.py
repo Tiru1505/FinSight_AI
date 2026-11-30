@@ -63,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"password changed for {email}; existing sessions ended")
             else:
                 user.is_active = args.cmd == "enable"
+                user.approved = True  # enabling also approves a waiting account; disabling refuses it
                 if not user.is_active:
                     s.execute(delete(UserSession).where(UserSession.user_id == user.id))
                 print(f"{args.cmd}d {email}")

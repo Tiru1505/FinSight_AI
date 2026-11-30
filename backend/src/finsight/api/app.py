@@ -22,6 +22,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 
 from finsight.api.deps import require_admin
+from finsight.api.v1.account import router as account_router
+from finsight.api.v1.admin import router as admin_router
+from finsight.api.v1.admin import system_overview
 from finsight.api.v1.assistant import router as assistant_router
 from finsight.api.v1.auth import router as auth_router
 from finsight.api.v1.backtests import router as backtests_router
@@ -87,7 +90,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     origins = os.environ.get("FINSIGHT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
-                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-API-Key", "Content-Type"],
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["X-API-Key", "Content-Type"],
                        allow_credentials=True)
 
     @app.middleware("http")
@@ -129,16 +132,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.get("/ops/metrics", tags=["ops"], summary="Request counts, latency and job/document totals (admin)",
              dependencies=[Depends(require_admin)])
     def ops_metrics(request: Request) -> dict:
-        out = metrics.snapshot()
-        with request.app.state.engine.connect() as conn:
-            jobs = dict(conn.execute(text("SELECT status, count(*) FROM forecast_jobs GROUP BY status")).all())
-            out["forecast_jobs"] = {k: int(v) for k, v in jobs.items()}
-            out["documents"] = int(conn.execute(text("SELECT count(*) FROM documents")).scalar() or 0)
-            out["assistant_queries_24h"] = int(conn.execute(text(
-                "SELECT count(*) FROM assistant_queries WHERE created_at > now() - interval '24 hours'")).scalar() or 0)
-            out["active_sessions"] = int(conn.execute(text(
-                "SELECT count(*) FROM user_sessions WHERE expires_at > now()")).scalar() or 0)
-        return out
+        return system_overview(request)
 
     app.include_router(v1_router)
     app.include_router(forecasts_router)
@@ -146,6 +140,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     app.include_router(replays_router)
     app.include_router(assistant_router)
     app.include_router(auth_router)
+    app.include_router(account_router)
+    app.include_router(admin_router)
     return app
 
 

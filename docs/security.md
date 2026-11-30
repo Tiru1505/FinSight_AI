@@ -9,6 +9,11 @@ changing your runs. This page lists what is in place and what is left to you.
 - **Roles:** `admin` (everything) and `viewer` (read the dashboard, ask the assistant). Re-running
   models or backtests, replays, and uploading or deleting documents need an admin. The UI hides those
   controls for viewers, and the API enforces it (403).
+- **Google sign-in** (optional): server-side code flow with state, nonce and PKCE. New people wait for an
+  admin by default. Accounts are linked by email only where Google runs the mailbox. No Google tokens are
+  stored. See [google-sign-in.md](google-sign-in.md).
+- **Admin dashboard:** admins can't remove their own access or the last admin. Turning an account off
+  ends its sessions.
 - **No default accounts.** Create them with `finsight-users create EMAIL --role admin|viewer`. The
   password is typed at a prompt and never written to logs, shell history or the database.
 - **Passwords:** at least 12 characters, hashed with scrypt (N=2^15, r=8, p=1, random 16-byte salt) from

@@ -297,3 +297,54 @@ export interface ResearchDocument {
   embedding_model: string;
   flags: string[];
 }
+
+export interface StockOverview {
+  symbol: string;
+  name: string;
+  market: Market;
+  kind: Kind;
+  currency: string;
+  as_of: ISODate | null;
+  price: number | null;
+  change: number | null;
+  change_pct: number | null;
+  spark: number[];
+  year: {
+    from: ISODate;
+    return_pct: number;
+    worst_fall_pct: number;
+    day_low_pct: number;
+    day_high_pct: number;
+    worst_day_pct: number;
+    best_day_pct: number;
+    low: number;
+    high: number;
+    volatility_pct: number;
+    mood: "calm" | "moderate" | "jumpy";
+  } | null;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  name: string | null;
+  role: "admin" | "viewer";
+  status: "waiting" | "active" | "disabled";
+  sign_in: ("google" | "password")[];
+  fixed_admin: boolean;
+  created_at: ISODateTime;
+  last_login_at: ISODateTime | null;
+}
+
+export interface AdminOverview {
+  uptime_s: number;
+  requests: number;
+  server_errors: number;
+  routes: Record<string, { requests: number; by_status: Record<string, number>; latency_ms?: { p50: number; p95: number; max: number } }>;
+  forecast_jobs: Record<string, number>;
+  documents: number;
+  assistant_queries_24h: number;
+  active_sessions: number;
+  users: number;
+  users_waiting: number;
+}

@@ -6,10 +6,7 @@ export function ErrorState({ error, onRetry, title = "Couldn't load data" }:
     <div className="state state-error" role="alert">
       <strong>{title}</strong>
       <p>{error.message}</p>
-      <p className="muted small">
-        code <code>{error.code}</code>{error.status ? ` · HTTP ${error.status}` : ""}
-        {error.requestId ? ` · request ${error.requestId}` : ""}
-      </p>
+      {error.requestId && <p className="muted small">Reference for support: <code>{error.requestId}</code></p>}
       {onRetry && <button className="btn" onClick={onRetry}>Try again</button>}
     </div>
   );

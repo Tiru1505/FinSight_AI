@@ -589,3 +589,21 @@ same period* and calibration error are compared.)
   On pushes to main it also builds both images (never pushed).
 - **Deployment:** documented for one Ubuntu VM (`docs/deployment.md`), with cost and secret notes.
   Nothing was deployed and no cloud resources were created.
+
+## D27: Google sign-in, two dashboards, personal stock lists (Phase 11)
+
+- **Google:** OpenID Connect code flow on the server (state, nonce, PKCE) with google-auth verifying the ID
+  token. Chosen over Google's browser button so the CSP stays `'self'`. `google-auth` and `requests` were
+  already locked through google-genai. The flow cookie is SameSite=Lax (it must survive Google's redirect);
+  the session cookie stays Strict.
+- **Accounts:** found by Google's `sub`. Linking by email and `FINSIGHT_ADMIN_EMAILS` need an address Google
+  is authoritative for (gmail.com, or an `hd` claim). New accounts wait for approval by default. Waiting means
+  `approved = false` and `is_active = false`, so every existing session check already refuses it.
+- **Two dashboards:** `/` and `/admin` with a 25-line router. The user page shows plain-language results
+  computed from the same stored runs; detailed tables moved to admin.
+- **No flattering picks:** the "Can it be predicted?" page reports the *median* model, not the best one found
+  afterwards, next to the score of always guessing the more common direction.
+- **Calm / Moderate / Jumpy:** last-year annualised volatility below 18%, 18-30%, 30% or more. A rule of
+  thumb for wording, not a rating.
+- **Stock lists:** `watchlist_items` (migration 0008), one list per person over the stocks already loaded.
+  In local mode there is no account, so the list stays in the browser.

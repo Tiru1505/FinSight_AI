@@ -97,6 +97,9 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec api finsight
 Add read-only users with `--role viewer`. `finsight-users list | set-password | disable | enable`
 manage them; `set-password` and `disable` end that user's sessions.
 
+For Google sign-in, add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `FINSIGHT_ADMIN_EMAILS` to `.env.prod`
+and register `https://YOUR-DOMAIN/api/v1/auth/google/callback`. See [google-sign-in.md](google-sign-in.md).
+
 ## 6. Load data and models
 
 All commands run inside the API container (`docker compose ... exec api <command>`):

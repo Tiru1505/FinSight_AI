@@ -14,7 +14,7 @@ import {
 import type { Bar } from "../api/types";
 import { refitWhenShown } from "./chartUtils";
 
-export type PriceView = "raw" | "adjusted";
+export type PriceView = "raw" | "adjusted" | "close";
 
 interface Props {
   bars: Bar[];
@@ -57,6 +57,9 @@ export function PriceChart({ bars, view, showVolume, label }: Props) {
     const el = containerRef.current!;
     const chart = createChart(el, {
       autoSize: true,
+      // The wheel scrolls the page, not the chart.
+      handleScroll: { mouseWheel: false, vertTouchDrag: false },
+      handleScale: { mouseWheel: false },
       crosshair: { mode: CrosshairMode.Normal },
       ...themeOptions(),
     });
@@ -91,13 +94,15 @@ export function PriceChart({ bars, view, showVolume, label }: Props) {
           : { time: b.session_date as Time, open: b.open, high: b.high, low: b.low, close: b.close }));
     } else {
       price = chart.addSeries(LineSeries, { color: cssVar("--accent"), lineWidth: 2 }, 0);
-      price.setData(bars.map((b) =>
-        b.adj_close == null ? { time: b.session_date as Time } : { time: b.session_date as Time, value: b.adj_close }));
+      price.setData(bars.map((b) => {
+        const v = view === "close" ? b.close : b.adj_close;
+        return v == null ? { time: b.session_date as Time } : { time: b.session_date as Time, value: v };
+      }));
     }
 
     const markers: SeriesMarker<Time>[] = [];
     for (const b of bars) {
-      if (b.stock_splits) {
+      if (view !== "close" && b.stock_splits) {
         markers.push({ time: b.session_date as Time, position: "aboveBar", shape: "arrowDown",
           color: cssVar("--warn"), text: `Split ${b.stock_splits}:1` });
       }
@@ -123,5 +128,5 @@ export function PriceChart({ bars, view, showVolume, label }: Props) {
     };
   }, [bars, view, showVolume]);
 
-  return <div ref={containerRef} className="chart" role="img" aria-label={label} />;
+  return <div ref={containerRef} className={`chart ${view === "close" ? "chart-user" : ""}`} role="img" aria-label={label} />;
 }
