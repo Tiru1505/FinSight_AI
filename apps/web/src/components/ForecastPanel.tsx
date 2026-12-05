@@ -14,8 +14,9 @@ const MODEL_LABEL: Record<string, string> = {
   lstm: "LSTM",
   chronos2: "Chronos-2 (zero-shot)",
   xgboost_pooled: "XGBoost pooled",
+  qwen3_pooled: "Qwen3 0.6B reader + trained head",
 };
-const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "xgboost_pooled", "lstm", "chronos2"];
+const MODEL_ORDER = ["persistence", "historical_mean", "xgboost", "xgboost_pooled", "lstm", "chronos2", "qwen3_pooled"];
 
 function VsMean({ m, model }: { m: SegmentMetrics; model: string }) {
   const r = m.vs_reference;

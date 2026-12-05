@@ -174,10 +174,11 @@ def _pooled_frame(prepared: dict[str, _Prepared], part, cols: list[str]) -> pd.D
     return pd.concat(frames).sort_values(["session_date", "symbol"], kind="stable").reset_index(drop=True)
 
 
-def _with_flags(rows: pd.DataFrame, p: _Prepared, cols: list[str]) -> pd.DataFrame:
+def _with_flags(rows: pd.DataFrame, p: _Prepared, cols: list[str], symbol: str) -> pd.DataFrame:
     out = rows[["session_date", "target_date", "y", *cols]].copy()
     for flag, v in p.flags.items():
         out[flag] = float(v)
+    out["symbol"] = symbol  # not a feature (feature_cols skips it); models that read history need it
     return out
 
 
@@ -185,6 +186,15 @@ def _run_pooled(factory, prepared: dict[str, _Prepared], b: DateBoundaries, eval
                 art_dir: Path | None) -> dict[str, ModelRun]:
     t0 = time.perf_counter()
     cols = sorted(set.intersection(*(set(feature_cols(p.data)) for p in prepared.values())))
+    # Models that read each symbol's past (e.g. Qwen) get the label-free histories too.
+    hist = {s: p.history for s, p in prepared.items()} if getattr(factory, "needs_history", False) else None
+
+    def fit(frame):
+        return factory().fit(frame, hist) if hist is not None else factory().fit(frame)
+
+    def predict(m, frame):
+        return m.predict(frame, hist) if hist is not None else m.predict(frame)
+
     preds = {s: [] for s in prepared}
     folds = {s: [] for s in prepared}
     fold_iters = {s: {k: (tr, ev) for k, tr, ev in walk_forward_by_dates(p.dev, b)} for s, p in prepared.items()}
@@ -192,19 +202,19 @@ def _run_pooled(factory, prepared: dict[str, _Prepared], b: DateBoundaries, eval
         train = _pooled_frame(prepared, lambda s, p: fold_iters[s].get(k, (None, None))[0], cols)
         if not len(train):
             continue
-        m = factory().fit(train)
+        m = fit(train)
         for s, p in prepared.items():
             if k not in fold_iters[s]:
                 continue
             tr, ev = fold_iters[s][k]
-            fc = m.predict(_with_flags(ev, p, cols))
+            fc = predict(m, _with_flags(ev, p, cols, s))
             folds[s].append(_fold_metrics(k, tr, ev, fc))
             preds[s].append(_pred_frame("walk_forward", k, ev, fc))
 
-    model = factory().fit(_pooled_frame(prepared, lambda s, p: p.split.train, cols))
+    model = fit(_pooled_frame(prepared, lambda s, p: p.split.train, cols))
     final = None
     if evaluate_test:
-        final = factory().fit(_pooled_frame(prepared, lambda s, p: p.dev, cols))
+        final = fit(_pooled_frame(prepared, lambda s, p: p.dev, cols))
     artifacts = {}
     if (a := _save(model, art_dir / model.name / "fit_for_validation" if art_dir else None)):
         artifacts["validation"] = a
@@ -214,12 +224,12 @@ def _run_pooled(factory, prepared: dict[str, _Prepared], b: DateBoundaries, eval
 
     out = {}
     for s, p in prepared.items():
-        fc_val = model.predict(_with_flags(p.split.validation, p, cols))
+        fc_val = predict(model, _with_flags(p.split.validation, p, cols, s))
         metrics = {"walk_forward": {"folds": folds[s], "mean": _mean_metrics(folds[s])},
                    "validation": evaluate(p.split.validation["y"], fc_val), "test": None}
         rows = preds[s] + [_pred_frame("validation", None, p.split.validation, fc_val)]
         if final is not None:
-            fc_test = final.predict(_with_flags(p.split.test, p, cols))
+            fc_test = predict(final, _with_flags(p.split.test, p, cols, s))
             metrics["test"] = evaluate(p.split.test["y"], fc_test)
             rows.append(_pred_frame("test", None, p.split.test, fc_test))
         params = model.params() | {"pooled_symbols": sorted(prepared), "pooled_features": cols,

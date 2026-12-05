@@ -624,3 +624,19 @@ same period* and calibration error are compared.)
 - **Schedule (user's choice, 2026-12-01):** both markets at the US open and again at the India open, replacing the first
   "when published" schedule. Readiness is judged at the opening, so nothing runs between openings. The first run of an
   opening refetches a stored day to catch corrections; retries don't.
+
+## D29: Qwen3-0.6B as a frozen reader with a trained head (Phase 13)
+
+- **Frozen encoder plus a small head**, not fine-tuning. Fine-tuning 0.6B parameters on CPU would take days and
+  overfit a few tens of thousands of noisy rows. Embeddings are computed once and cached, so each walk-forward fold only refits
+  the head (an MLP with a point output and three quantiles kept in order with softplus gaps; MSE plus pinball loss;
+  early stopping on a time-ordered inner split).
+- **Base model, layer 14 of 28**, last token plus mean pooling, bfloat16 with all CPU threads. Middle layers usually
+  carry more general features than the last one, and half the layers halves the run time.
+- **Anonymous prompts.** No names, tickers or dates, because a model trained on web text could recall what a known
+  stock did on a known day. That would be look-ahead. Tests check this, along with: each text uses only past data,
+  sealed test rows are never embedded, and the cache is reused.
+- **Same data and splits as the stored runs** (`--data-until 2026-11-25`), alongside `historical_mean`
+  in the same batch.
+- **Result (2026-12-06):** worse than the historical mean on all 8 symbols (+0.0% to +1.8% MAE), significantly
+  worse on RELIANCE.NS and MSFT. Kept as an opt-in model and a documented negative result, not a default.

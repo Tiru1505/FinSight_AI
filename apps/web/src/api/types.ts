@@ -157,7 +157,7 @@ export interface ForecastRunDetail extends ForecastRunSummary {
   snapshot_ids: number[];
 }
 
-export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm" | "chronos2" | "xgboost_pooled";
+export type ModelName = "persistence" | "historical_mean" | "xgboost" | "lstm" | "chronos2" | "xgboost_pooled" | "qwen3_pooled";
 
 export interface ForecastJob {
   id: string;

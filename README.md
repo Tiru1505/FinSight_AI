@@ -22,7 +22,8 @@ Forecasts are research estimates with uncertainty, never promises.
 | 9 | Research assistant (Gemini + ChromaDB RAG) | done |
 | 10 | Sign-in and roles, metrics, backups, production Docker, CI, deployment guide | done |
 | 11 | Google sign-in, separate user and admin dashboards, personal stock lists | done |
-| 12 | Every listed company, fetched and reviewed automatically each day | **done** |
+| 12 | Every listed company, fetched and reviewed automatically each day | done |
+| 13 | Qwen3-0.6B experiment (frozen language model + trained head) | **done** |
 
 ## Quick start (Windows, Python 3.13)
 
@@ -169,6 +170,29 @@ cd backend && FINSIGHT_LIVE_CHRONOS=1 ../.venv/Scripts/python -m pytest tests/te
 
 The dashboard lists the newest run of each model and warns if runs aren't comparable
 (different data window or split dates).
+
+## Qwen3-0.6B experiment (Phase 13)
+
+Can a small language model read recent prices as text and forecast better? `qwen3_pooled`
+writes each day's recent returns and indicators as an anonymous sentence (no company name,
+ticker or date, so the model can't recall what happened), runs it through the first 14 of
+28 layers of frozen `Qwen/Qwen3-0.6B-Base` (pinned revision, about 1.2 GB, Apache-2.0),
+and trains a small head on the result for the point forecast and 10/50/90% quantiles.
+One head is shared by all symbols, like `xgboost_pooled`.
+
+```bash
+.venv/Scripts/finsight-forecast --models qwen3_pooled historical_mean --data-until 2026-11-25
+```
+
+It's **opt-in** and slow on CPU (about 3 texts a second; the first full run took about
+2 h 45 min). Embeddings are cached in `models/qwen-cache/` (git-ignored), so reruns are fast.
+Sealed test rows are never embedded. `--data-until` repeats an earlier batch's data window,
+so its split dates match and the runs are comparable.
+
+**Result (validation 2021-03 to 2024-01):** it didn't beat the historical mean on any of
+the 8 symbols. It came out 0 to 1.8% worse, and significantly worse on RELIANCE.NS and MSFT
+(Diebold-Mariano p < 0.05). Direction accuracy was 48-55%. So no model here beats the mean
+by more than about 1%. Tests use a stand-in encoder, so CI needs no download.
 
 ## Model improvements (Phase 5b)
 

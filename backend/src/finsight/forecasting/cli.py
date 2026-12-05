@@ -16,6 +16,7 @@ import sys
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy.orm import sessionmaker
 
@@ -57,7 +58,7 @@ def _context(spec, bars_by_symbol: dict) -> MarketContext | None:
 
 def run_forecasts(factory: sessionmaker, symbols: list[str], models: list[str] | None = None, *,
                   horizon: int = 1, folds: int = 5, min_train: int = 750, features: str = "v2",
-                  evaluate_test: bool = False, batch_id: str | None = None,
+                  evaluate_test: bool = False, batch_id: str | None = None, data_until=None,
                   on_progress: Callable[[str], None] | None = None) -> tuple[str, list[SymbolOutcome]]:
     """Evaluate `models` for `symbols`. Split dates come from every configured instrument with
     data (so a one-symbol re-run uses the same boundaries as a full run) and pooled models
@@ -68,6 +69,8 @@ def run_forecasts(factory: sessionmaker, symbols: list[str], models: list[str] |
 
     with factory() as session:
         loaded = {i.symbol: load_bars(session, i.symbol) for i in STARTER_UNIVERSE}
+    if data_until is not None:  # reproduce an earlier batch's data window (split dates depend on it)
+        loaded = {s: (inst, b[b["session_date"] <= data_until].reset_index(drop=True)) for s, (inst, b) in loaded.items()}
     bars_by_symbol = {s: b for s, (_, b) in loaded.items() if len(b) >= MIN_BARS}
     for s in symbols:
         if s not in bars_by_symbol:
@@ -123,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--features", choices=["v1", "v2"], default="v2", help="v2 adds market context")
     p.add_argument("--evaluate-test", action="store_true",
                    help="score the untouched test segment (do this once, after model choices are frozen)")
+    p.add_argument("--data-until", type=date.fromisoformat,
+                   help="use bars up to this date only, e.g. to match an earlier batch's split dates")
     p.add_argument("--database-url")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -140,7 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     factory = make_session_factory(make_engine(args.database_url))
     batch, outcomes = run_forecasts(factory, symbols, args.models, horizon=args.horizon, folds=args.folds,
                                     min_train=args.min_train, features=args.features,
-                                    evaluate_test=args.evaluate_test, on_progress=log.info)
+                                    evaluate_test=args.evaluate_test, on_progress=log.info,
+                                    data_until=args.data_until)
 
     print(f"\nbatch {batch}")
     print(f"{'symbol':<12}{'model':<16}{'val MAE bp':>11}{'vs mean':>9}{'DM p':>7}{'dir acc %':>10}"
