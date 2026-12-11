@@ -194,6 +194,43 @@ the 8 symbols. It came out 0 to 1.8% worse, and significantly worse on RELIANCE.
 (Diebold-Mariano p < 0.05). Direction accuracy was 48-55%. So no model here beats the mean
 by more than about 1%. Tests use a stand-in encoder, so CI needs no download.
 
+## How the models did, in pictures
+
+These charts compare every model's forecast with what really happened. They use only
+days the models never trained on: about 3 years, March 2021 to January 2024. The sealed
+2024-2026 test set is not used. Each forecast is a guess at the next day's price change,
+made the evening before.
+
+**Apple, last 30 of those days.** The black line is the real daily change. The colored
+lines are the models' guesses. They stay close to 0% while the real price swings up and
+down, so no model can tell which days will rise or fall.
+
+![Apple: real daily change vs each model's guess](docs/images/model-comparison/line-aapl.png)
+
+**The same days for Apple, one panel per model.** The gray bars are real changes, the
+blue line is the guess, and the light-blue band is the model's 80% likely range.
+
+![Apple: real vs predicted, one panel per model](docs/images/model-comparison/actual-vs-predicted-aapl.png)
+
+**All 8 stocks.** Each gray dot is one stock and the blue dot is the average.
+
+- **Misses:** no model makes smaller misses than the simple average (guessing the
+  average past day). Qwen3 misses most, about 0.9% more.
+- **Direction:** every model gets up or down right about 52% of the time, close to a
+  coin flip. "No change" scores 48% only because it never guesses "up".
+- **Ranges:** XGBoost, LSTM, Chronos-2 and Qwen3 have honest 80% likely ranges: they hold the
+  real move about 80% of the time. The two simple guesses' ranges are a bit too wide (83%).
+
+![Misses compared with the simple average](docs/images/model-comparison/model-error-vs-average.png)
+
+![Up or down guessed right](docs/images/model-comparison/model-direction.png)
+
+![Real move inside the 80% likely range](docs/images/model-comparison/model-range.png)
+
+All models are compared on the same 706 or so trading days per stock. The Qwen run's
+window starts one day earlier, so the charts use only the days every model shares. To
+redraw the charts, see `scripts/charts/README.md`.
+
 ## Model improvements (Phase 5b)
 
 - **History:** about 21 years (2005 to 2026; ^NSEI from Sept 2007), downloaded with
