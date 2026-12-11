@@ -13,7 +13,7 @@ They need no plotting library.
    ```
 
    `model_charts.py` draws one real-vs-predicted chart per stock and three summary charts.
-   `line_chart.py` draws the simple line graph for one stock (any of the 8 symbols).
+   `line_chart.py` draws the simple line graph for one stock (run it once per symbol; the README shows all 8).
 3. Turn the SVGs into PNGs (GitHub and chat apps show these more reliably), for example with
    headless Edge or Chrome:
 

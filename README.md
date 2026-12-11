@@ -207,6 +207,39 @@ down, so no model can tell which days will rise or fall.
 
 ![Apple: real daily change vs each model's guess](docs/images/model-comparison/line-aapl.png)
 
+<details>
+<summary><b>The same line graph for the other 7</b> (Reliance, TCS, Infosys, Nifty 50, Microsoft, Nvidia, S&amp;P 500). Click to open.</summary>
+
+**Reliance**
+
+![Reliance: real daily change vs each model's guess](docs/images/model-comparison/line-reliance.png)
+
+**TCS**
+
+![TCS: real daily change vs each model's guess](docs/images/model-comparison/line-tcs.png)
+
+**Infosys**
+
+![Infosys: real daily change vs each model's guess](docs/images/model-comparison/line-infy.png)
+
+**Nifty 50**
+
+![Nifty 50: real daily change vs each model's guess](docs/images/model-comparison/line-nsei.png)
+
+**Microsoft**
+
+![Microsoft: real daily change vs each model's guess](docs/images/model-comparison/line-msft.png)
+
+**Nvidia**
+
+![Nvidia: real daily change vs each model's guess](docs/images/model-comparison/line-nvda.png)
+
+**S&P 500**
+
+![S&P 500: real daily change vs each model's guess](docs/images/model-comparison/line-gspc.png)
+
+</details>
+
 **The same days for Apple, one panel per model.** The gray bars are real changes, the
 blue line is the guess, and the light-blue band is the model's 80% likely range.
 
